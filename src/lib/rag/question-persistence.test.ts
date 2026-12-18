@@ -152,8 +152,32 @@ test('questão, alternativas, gabarito e explicação são mapeados sem reescrit
   assert.deepEqual([p.p_alternativa_a, p.p_alternativa_b, p.p_alternativa_c, p.p_alternativa_d, p.p_alternativa_e], Object.values(question.alternativas))
   assert.equal(p.p_gabarito, 'B')
   assert.equal(p.p_explicacao, question.explicacao)
-  assert.equal(p.p_dificuldade, 'Média')
+  assert.equal(p.p_dificuldade, 'media')
   assert.match(String(p.p_hash_questao), /^[0-9a-f]{64}$/)
+})
+
+test('RPC recebe os três níveis no formato aceito pela restrição do banco', async () => {
+  for (const dificuldade of ['facil', 'media', 'dificil'] as const) {
+    const mock = setup()
+    await mock.persist({ ...input, question: { ...question, dificuldade } })
+    assert.equal(mock.state().parameters.p_dificuldade, dificuldade)
+  }
+})
+
+test('log de erro não expõe os dados da questão nos detalhes retornados pelo banco', async () => {
+  const originalError = console.error
+  const calls: unknown[][] = []
+  console.error = (...args: unknown[]) => { calls.push(args) }
+  try {
+    await assert.rejects(setup(null, { code: '23514', message: 'check constraint failed', details: 'Failing row contains (CONTEUDO_PRIVADO)', hint: 'CONTEUDO_PRIVADO' }).persist(input), (error: unknown) => {
+      logRagQuestionPersistenceFailure(error, { concursoId: 7, provaId: null, sourceCount: 1, sourceProofIds: [null] })
+      return true
+    })
+  } finally {
+    console.error = originalError
+  }
+  assert.match(JSON.stringify(calls), /23514/)
+  assert.doesNotMatch(JSON.stringify(calls), /CONTEUDO_PRIVADO/)
 })
 
 test('IDs e provenance enviados vêm exclusivamente de resolvedSources', async () => {

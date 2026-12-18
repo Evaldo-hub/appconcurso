@@ -1,6 +1,7 @@
 import { createHash } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { GeneratedQuestion } from './question-schema'
+import { toDatabaseQuestionDifficulty, type DisplayQuestionDifficulty } from './question-difficulty'
 
 interface SaveGeneratedQuestionsInput {
   admin: SupabaseClient
@@ -9,7 +10,7 @@ interface SaveGeneratedQuestionsInput {
   disciplina: string
   assunto: string
   banca: string
-  dificuldade: 'Fácil' | 'Média' | 'Difícil'
+  dificuldade: DisplayQuestionDifficulty
   questoes: GeneratedQuestion[]
 }
 
@@ -135,7 +136,7 @@ export async function saveGeneratedQuestions(
           subassunto: null,
 
           banca: input.banca,
-          dificuldade: input.dificuldade,
+          dificuldade: toDatabaseQuestionDifficulty(input.dificuldade),
 
           enunciado: questao.enunciado,
 
