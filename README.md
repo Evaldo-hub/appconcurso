@@ -113,6 +113,12 @@ npm run verify:release # Executa todas as verificações de release
 
 Consulte `DEPLOYMENT.md` para configuração, publicação, teste de saúde e rollback.
 
+## Gerar questões com RAG
+
+A tela **Gerar questões com IA** lista os concursos autorizados para a conta. A seleção de prova, disciplina e assunto usa o catálogo programático normalizado; o concurso também precisa ter uma banca cadastrada.
+
+O arquivo precisa ser ingerido com sucesso no RAG, não apenas enviado ao repositório. A geração consulta conteúdos compatíveis com o concurso e a prova selecionados e não prossegue quando não encontra contexto. Confira o status dos materiais na administração do concurso e as configurações de IA do servidor.
+
 ## Documentação Adicional
 
 - `SETUP_ENV.md` - Configuração de variáveis de ambiente

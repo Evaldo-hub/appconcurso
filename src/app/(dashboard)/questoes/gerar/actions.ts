@@ -3,7 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { loadRagSelectionCatalog } from '@/lib/study/rag-selection-catalog'
-import { createStudyQuestionFlow, generateStudyQuestionBatch, StudyQuestionAttemptError, type SafeStudyQuestion, type StudyQuestionInput } from '@/lib/study/generate-study-question'
+import { assertStudyRetrievalScope, createStudyQuestionFlow, generateStudyQuestionBatch, resolveStudySelection, StudyQuestionAttemptError, type SafeStudyQuestion, type StudyQuestionInput } from '@/lib/study/generate-study-question'
 import { RagRetrievalError, retrieveRagContext } from '@/lib/rag/retrieval'
 import { createRagGenerationContextBuilder } from '@/lib/rag/generation-context'
 import { createRagQuestionGenerator, generateRagQuestionWithProviderFallback, QuestionAiUnavailableError } from '@/lib/rag/question-generator'
@@ -29,7 +29,11 @@ async function executeProductionBatch(input: StudyQuestionInput, board: string) 
     throw error
   }
   if (retrieval.matches.length === 0) throw new Error('NO_RAG_CONTEXT')
-  if (retrieval.matches.some((source) => source.provaId !== null && source.provaId !== input.prova_id)) throw new Error('INVALID_RETRIEVAL_SCOPE')
+  try { assertStudyRetrievalScope(retrieval.matches, input.concurso_id, input.prova_id) }
+  catch (error) {
+    console.error('study_rag_batch', { event: 'invalid_retrieval_scope', concurso_id: input.concurso_id, prova_id: input.prova_id })
+    throw error
+  }
   const context = await createRagGenerationContextBuilder(async () => retrieval)({ query, concursoId: input.concurso_id, provaId: input.prova_id })
   console.info('study_rag_batch', { event: 'retrieval_finished', source_count: context.sourceCount, retrieval_strategy: 'SHARED_REQUEST_CONTEXT' })
 
@@ -92,10 +96,7 @@ const flow = createStudyQuestionFlow({
   },
   async resolveSelection(input) {
     const result = await loadRagSelectionCatalog(); if (result.error) return { valid: false, board: '' }
-    const contest = result.catalog.contests.find((item) => item.id === input.concurso_id)
-    const examValid = result.catalog.exams.some((item) => item.id === input.prova_id && item.contestId === input.concurso_id)
-    const taxonomyValid = result.catalog.taxonomy.some((item) => item.contestId === input.concurso_id && item.examId === input.prova_id && item.discipline === input.disciplina && item.subject === input.assunto && (input.subassunto === null || item.subsubject === input.subassunto))
-    return { valid: Boolean(contest && examValid && taxonomyValid), board: contest?.board ?? '' }
+    return resolveStudySelection(result.catalog, input)
   },
   executeBatch: executeProductionBatch,
 })

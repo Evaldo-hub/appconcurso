@@ -27,7 +27,7 @@ async function realCatalog() {
   const examIdByCode = new Map(plan.exams.map((exam, index) => [exam.code, index + 1]))
   const contentIdByKey = new Map(plan.catalog.map((content, index) => [content.canonicalKey, index + 1]))
   const catalog: NormalizedSelectionCatalog = {
-    contests: [{ id: 15, slug: 'trt8-2026', name: plan.contest.nome, year: plan.contest.ano, board: plan.contest.banca }],
+    contests: [{ id: 15, name: plan.contest.nome, year: plan.contest.ano, board: plan.contest.banca }],
     exams: plan.exams.map((exam) => ({ id: examIdByCode.get(exam.code)!, contestId: 15, code: exam.code, name: exam.name, role: exam.role, specialty: exam.specialty })),
     taxonomy: buildNormalizedSelectionTaxonomy(
       plan.links.map((link) => ({

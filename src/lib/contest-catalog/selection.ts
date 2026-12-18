@@ -1,6 +1,5 @@
 export interface NormalizedSelectionContest {
   id: number
-  slug: string
   name: string
   year: number | null
   board: string

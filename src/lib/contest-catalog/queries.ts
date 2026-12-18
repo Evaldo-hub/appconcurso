@@ -3,12 +3,12 @@ import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { loadAuthorizedCatalog, readAllPages } from './load-catalog'
 import {
   buildNormalizedSelectionTaxonomy,
   type NormalizedCatalogContentRow,
   type NormalizedCatalogLinkRow,
   type NormalizedSelectionCatalog,
-  type NormalizedSelectionContest,
   type NormalizedSelectionExam,
 } from './selection'
 
@@ -39,8 +39,9 @@ export async function listarProvasDoConcurso(contestId: number): Promise<Normali
 }
 
 export async function loadNormalizedTaxonomyForContest(admin: SupabaseClient, contestId: number) {
-  const [linksResult, contentsResult] = await Promise.all([
-    admin.from('prova_conteudos')
+  const [links, contents] = await Promise.all([
+    readAllPages<NormalizedCatalogLinkRow>(async (start, end) => {
+      const { data, error } = await admin.from('prova_conteudos')
       .select('prova_id, conteudo_id, concurso_id, ativo, disciplina_ordem, assunto_ordem, subassunto_ordem, ordem')
       .eq('concurso_id', contestId)
       .eq('ativo', true)
@@ -49,47 +50,55 @@ export async function loadNormalizedTaxonomyForContest(admin: SupabaseClient, co
       .order('assunto_ordem', { ascending: true, nullsFirst: false })
       .order('subassunto_ordem', { ascending: true, nullsFirst: false })
       .order('ordem', { ascending: true, nullsFirst: false })
-      .range(0, 4999),
-    admin.from('conteudos_catalogo')
+      .order('conteudo_id', { ascending: true })
+      .range(start, end)
+      if (error) throw new Error('CATALOGO_TAXONOMIA_INDISPONIVEL')
+      return (data ?? []) as NormalizedCatalogLinkRow[]
+    }),
+    readAllPages<NormalizedCatalogContentRow>(async (start, end) => {
+      const { data, error } = await admin.from('conteudos_catalogo')
       .select('id, concurso_id, disciplina, assunto, subassunto, ativo')
       .eq('concurso_id', contestId)
       .eq('ativo', true)
-      .range(0, 4999),
+      .order('id', { ascending: true })
+      .range(start, end)
+      if (error) throw new Error('CATALOGO_TAXONOMIA_INDISPONIVEL')
+      return (data ?? []) as NormalizedCatalogContentRow[]
+    }),
   ])
-  if (linksResult.error || contentsResult.error) throw new Error('CATALOGO_TAXONOMIA_INDISPONIVEL')
-  return buildNormalizedSelectionTaxonomy(
-    (linksResult.data ?? []) as NormalizedCatalogLinkRow[],
-    (contentsResult.data ?? []) as NormalizedCatalogContentRow[],
-  )
+  return buildNormalizedSelectionTaxonomy(links, contents)
 }
 
-export async function loadAuthorizedNormalizedCatalogBySlug(slug: string): Promise<NormalizedSelectionCatalogResult> {
+export async function loadAuthorizedNormalizedCatalog(): Promise<NormalizedSelectionCatalogResult> {
   const userClient = await createClient()
-  const { data: { user } } = await userClient.auth.getUser()
-  if (!user) return { catalog: emptyCatalog, error: 'Sua sessão expirou. Entre novamente.' }
-
-  const admin = createAdminClient()
-  const { data: contestRow, error: contestError } = await admin.from('concursos')
-    .select('id, slug, nome, ano, banca')
-    .eq('slug', slug)
-    .maybeSingle()
-  if (contestError || !contestRow) return { catalog: emptyCatalog, error: 'Concurso não encontrado.' }
-
-  const contestId = Number(contestRow.id)
-  const { data: allowed, error: accessError } = await userClient.rpc('usuario_pode_acessar_concurso', { p_concurso_id: contestId })
-  if (accessError || allowed !== true) return { catalog: emptyCatalog, error: 'Você não possui acesso a este concurso.' }
+  const { data: { user }, error: authError } = await userClient.auth.getUser()
+  if (authError || !user) return { catalog: emptyCatalog, error: 'Sua sessão expirou. Entre novamente.' }
 
   try {
-    const [exams, taxonomy] = await Promise.all([listarProvasDoConcurso(contestId), loadNormalizedTaxonomyForContest(admin, contestId)])
-    const contest: NormalizedSelectionContest = {
-      id: contestId,
-      slug: normalizedText(contestRow.slug),
-      name: normalizedText(contestRow.nome),
-      year: typeof contestRow.ano === 'number' ? contestRow.ano : null,
-      board: normalizedText(contestRow.banca),
-    }
-    return { catalog: { contests: [contest], exams, taxonomy }, error: null }
-  } catch {
+    const catalog = await loadAuthorizedCatalog({
+      async listAuthorizedContests() {
+        return readAllPages(async (start, end) => {
+          const { data, error } = await userClient.rpc('listar_concursos_autorizados').range(start, end)
+          if (error || !Array.isArray(data)) throw new Error('CATALOGO_ACESSO_INDISPONIVEL')
+          return data.map((row) => ({
+            id: Number(row.concurso_id),
+            name: normalizedText(row.nome),
+            year: typeof row.ano === 'number' ? row.ano : null,
+            board: normalizedText(row.banca),
+          }))
+        })
+      },
+      async loadContest(contestId) {
+        const admin = createAdminClient()
+        const [exams, taxonomy] = await Promise.all([listarProvasDoConcurso(contestId), loadNormalizedTaxonomyForContest(admin, contestId)])
+        return { exams, taxonomy }
+      },
+    })
+    return { catalog, error: null }
+  } catch (error) {
+    const knownErrors = ['CATALOGO_ACESSO_INDISPONIVEL', 'CATALOGO_PROVAS_INDISPONIVEL', 'CATALOGO_TAXONOMIA_INDISPONIVEL']
+    const code = error instanceof Error && knownErrors.includes(error.message) ? error.message : 'CATALOGO_ERRO_DESCONHECIDO'
+    console.error('[RAG_CATALOG]', { code })
     return { catalog: emptyCatalog, error: 'Não foi possível carregar o catálogo programático.' }
   }
 }

@@ -24,12 +24,13 @@ export function RagStudySelection({ catalog, error }: { catalog: RagSelectionCat
   const [currentIndex, setCurrentIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<number, StudyAnswerState>>({})
   const exams = useMemo(() => catalog.exams.filter((exam) => String(exam.contestId) === selection.contestId), [catalog.exams, selection.contestId])
+  const selectedContest = catalog.contests.find((contest) => String(contest.id) === selection.contestId)
   const selectedExamId = Number(selection.examId)
   const disciplines = Number.isSafeInteger(selectedExamId) ? listarDisciplinasDaProva(catalog, selectedExamId) : []
   const subjects = Number.isSafeInteger(selectedExamId) && selection.discipline ? listarAssuntosDaProva(catalog, selectedExamId, selection.discipline) : []
   const subsubjects = Number.isSafeInteger(selectedExamId) && selection.discipline && selection.subject
     ? listarSubassuntosDaProva(catalog, selectedExamId, selection.discipline, selection.subject) : []
-  const canSubmit = canSubmitStudySelection(selection, pending) && !error
+  const canSubmit = canSubmitStudySelection(selection, pending) && !error && Boolean(selectedContest?.board.trim())
 
   const generateQuestion = async () => {
     if (!canSubmit) return
@@ -52,15 +53,17 @@ export function RagStudySelection({ catalog, error }: { catalog: RagSelectionCat
           <Bot className="h-8 w-8 text-primary" />
           Gerar questões com IA
         </h1>
-        <p className="text-muted-foreground">Selecione o conteúdo que deseja estudar.</p>
+        <p className="text-muted-foreground">Selecione o conteúdo para gerar questões com base nos materiais RAG ingeridos do concurso e da prova.</p>
       </div>
       {error && <Alert variant="destructive">{error}</Alert>}
+      {!error && catalog.contests.length === 0 && <Alert>Nenhum concurso está disponível para sua conta. Solicite acesso a um administrador.</Alert>}
+      {selectedContest && !selectedContest.board.trim() && <Alert variant="destructive">Este concurso precisa de uma banca cadastrada antes de gerar questões.</Alert>}
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Layers3 className="h-5 w-5" />Seleção do conteúdo</CardTitle></CardHeader>
         <CardContent className="space-y-5">
           <div className="grid gap-4 md:grid-cols-2">
             <SelectionField id="rag-contest" label="Concurso" value={selection.contestId} onChange={(value) => { setSelection((current) => selectContest(current, value)); setBatch(null) }} options={catalog.contests.map((item) => ({ value: String(item.id), label: `${item.name}${item.year ? ` — ${item.year}` : ''}` }))} placeholder={catalog.contests.length ? 'Selecione o concurso' : 'Nenhum concurso disponível'} disabled={Boolean(error) || catalog.contests.length === 0 || pending} />
-            <SelectionField id="rag-exam" label="Prova" value={selection.examId} onChange={(value) => { setSelection((current) => selectExam(current, value)); setBatch(null) }} options={exams.map((item) => ({ value: String(item.id), label: [item.code, item.role, item.specialty].filter(Boolean).join(' — ') }))} placeholder={!selection.contestId ? 'Selecione primeiro o concurso' : exams.length ? 'Selecione a prova' : 'Nenhuma prova disponível'} disabled={!selection.contestId || exams.length === 0 || pending} />
+            <SelectionField id="rag-exam" label="Prova" value={selection.examId} onChange={(value) => { setSelection((current) => selectExam(current, value)); setBatch(null) }} options={exams.map((item) => ({ value: String(item.id), label: [item.code, item.role, item.specialty].filter(Boolean).join(' — ') || item.name }))} placeholder={!selection.contestId ? 'Selecione primeiro o concurso' : exams.length ? 'Selecione a prova' : 'Nenhuma prova disponível'} disabled={!selection.contestId || exams.length === 0 || pending} />
             <SelectionField id="rag-discipline" label="Disciplina" value={selection.discipline} onChange={(value) => { setSelection((current) => selectDiscipline(current, value)); setBatch(null) }} options={disciplines.map(toOption)} placeholder={!selection.examId ? 'Selecione primeiro a prova' : disciplines.length ? 'Selecione a disciplina' : 'Nenhuma disciplina disponível'} disabled={!selection.examId || disciplines.length === 0 || pending} />
             <SelectionField id="rag-subject" label="Assunto" value={selection.subject} onChange={(value) => { setSelection((current) => selectSubject(current, value)); setBatch(null) }} options={subjects.map(toOption)} placeholder={!selection.discipline ? 'Selecione primeiro a disciplina' : subjects.length ? 'Selecione o assunto' : 'Nenhum assunto disponível'} disabled={!selection.discipline || subjects.length === 0 || pending} />
             <SelectionField id="rag-subsubject" label="Subassunto" value={selection.subsubject} onChange={(value) => setSelection((current) => ({ ...current, subsubject: value }))} options={subsubjects.map(toOption)} placeholder={!selection.subject ? 'Selecione primeiro o assunto' : subsubjects.length ? 'Todos os subassuntos' : 'Sem subassunto específico'} disabled={!selection.subject || subsubjects.length === 0} />
@@ -85,7 +88,7 @@ function toOption(value: string): Option { return { value, label: value } }
 
 const errorMessages: Record<StudyFlowErrorCode, string> = {
   AUTH_REQUIRED: 'Sua sessão expirou. Entre novamente.', INVALID_RAG_SELECTION: 'A seleção escolhida não está disponível para geração.', INVALID_QUANTITY: 'Selecione uma quantidade válida de questões.',
-  NO_RAG_CONTEXT: 'Não encontramos conteúdo suficiente para gerar esta questão.', GENERATION_FAILED: 'Não foi possível gerar a questão agora. Tente novamente.',
+  NO_RAG_CONTEXT: 'Não encontramos conteúdo RAG compatível com esta seleção. Verifique a ingestão dos materiais do concurso e da prova.', GENERATION_FAILED: 'Não foi possível gerar a questão agora. Tente novamente.',
   SEMANTIC_REJECTED: 'A questão gerada não atingiu os critérios de validação. Tente novamente.', PERSISTENCE_FAILED: 'A questão foi validada, mas não pôde ser salva.',
 }
 

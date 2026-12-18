@@ -1,27 +1,48 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { loadAuthorizedCatalog, readAllPages } from './load-catalog'
 
-const source = readFile('src/lib/contest-catalog/queries.ts', 'utf8')
-const adapter = readFile('src/lib/study/rag-selection-catalog.ts', 'utf8')
-
-test('catálogo resolve TRT8 por slug e não hardcoda o ID remoto', async () => {
-  assert.match(await adapter, /loadAuthorizedNormalizedCatalogBySlug\('trt8-2026'\)/)
-  assert.doesNotMatch(await source, /(?:contestId|concurso_id)\s*[=:]\s*15\b/)
-  assert.doesNotMatch(await adapter, /(?:contestId|concurso_id)\s*[=:]\s*15\b/)
+test('consulta somente concursos autorizados e carrega detalhes de cada um', async () => {
+  const loaded: number[] = []
+  const contests = [
+    { id: 1, name: 'SEDUC', year: 2026, board: 'Banca' },
+    { id: 2, name: 'Outro', year: 2026, board: 'Banca' },
+  ]
+  const result = await loadAuthorizedCatalog({
+    listAuthorizedContests: async () => contests,
+    loadContest: async (id) => {
+      loaded.push(id)
+      return { exams: [{ id: id * 10, contestId: id, code: '', name: 'Prova', role: null, specialty: null }], taxonomy: [] }
+    },
+  })
+  assert.deepEqual(loaded, [1, 2])
+  assert.deepEqual(result.contests, contests)
+  assert.deepEqual(result.exams.map((exam) => exam.contestId), [1, 2])
 })
 
-test('camada preserva autenticação e autorização APP-3.3 no servidor', async () => {
-  const code = await source
+test('nenhum detalhe é carregado se a listagem de acesso falhar ou estiver vazia', async () => {
+  let calls = 0
+  const loadContest = async () => { calls++; return { exams: [], taxonomy: [] } }
+  await assert.rejects(() => loadAuthorizedCatalog({ listAuthorizedContests: async () => { throw new Error('RPC') }, loadContest }), /RPC/)
+  assert.deepEqual(await loadAuthorizedCatalog({ listAuthorizedContests: async () => [], loadContest }), { contests: [], exams: [], taxonomy: [] })
+  assert.equal(calls, 0)
+})
+
+test('paginação retorna todos os 1307 vínculos mesmo com limite inferior ao solicitado', async () => {
+  const rows = Array.from({ length: 1307 }, (_, index) => index)
+  const result = await readAllPages(async (start, end) => rows.slice(start, Math.min(end + 1, start + 300)))
+  assert.deepEqual(result, rows)
+})
+
+test('catálogo usa autorização do usuário e catálogo normalizado sem slug fixo', async () => {
+  const code = await readFile('src/lib/contest-catalog/queries.ts', 'utf8')
+  const adapter = await readFile('src/lib/study/rag-selection-catalog.ts', 'utf8')
   assert.match(code, /userClient\.auth\.getUser\(\)/)
-  assert.match(code, /userClient\.rpc\('usuario_pode_acessar_concurso'/)
-  assert.match(code, /allowed !== true/)
-})
-
-test('camada consulta somente catálogo normalizado', async () => {
-  const code = await source
+  assert.match(code, /userClient\.rpc\('listar_concursos_autorizados'\)/)
   assert.match(code, /from\('prova_conteudos'\)/)
   assert.match(code, /from\('conteudos_catalogo'\)/)
-  assert.doesNotMatch(code, /from\('conteudo_programatico'\)/)
-  assert.doesNotMatch(code, /materiais_concurso|rag_ingestoes|documents/)
+  assert.doesNotMatch(code, /from\('conteudo_programatico'\)|materiais_concurso|rag_ingestoes|documents/)
+  assert.match(adapter, /loadAuthorizedNormalizedCatalog\(\)/)
+  assert.doesNotMatch(adapter, /trt8-2026/)
 })

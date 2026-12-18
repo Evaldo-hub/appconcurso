@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { z } from 'zod'
+import type { NormalizedSelectionCatalog } from '@/lib/contest-catalog/selection'
 
 export const studyQuestionInputSchema = z.object({
   concurso_id: z.coerce.number().int().positive(), prova_id: z.coerce.number().int().positive(),
@@ -10,6 +11,17 @@ export const studyQuestionInputSchema = z.object({
 }).strict()
 
 export type StudyQuestionInput = z.infer<typeof studyQuestionInputSchema>
+export function resolveStudySelection(catalog: NormalizedSelectionCatalog, input: StudyQuestionInput) {
+  const contest = catalog.contests.find((item) => item.id === input.concurso_id)
+  const examValid = catalog.exams.some((item) => item.id === input.prova_id && item.contestId === input.concurso_id)
+  const taxonomyValid = catalog.taxonomy.some((item) => item.contestId === input.concurso_id && item.examId === input.prova_id && item.discipline === input.disciplina && item.subject === input.assunto && (input.subassunto === null || item.subsubject === input.subassunto))
+  return { valid: Boolean(contest && examValid && taxonomyValid), board: contest?.board ?? '' }
+}
+export function assertStudyRetrievalScope(sources: ReadonlyArray<{ concursoId: number; provaId: number | null }>, concursoId: number, provaId: number) {
+  if (sources.some((source) => source.concursoId !== concursoId || (source.provaId !== null && source.provaId !== provaId))) {
+    throw new Error('INVALID_RETRIEVAL_SCOPE')
+  }
+}
 export type StudyFlowErrorCode = 'AUTH_REQUIRED' | 'INVALID_RAG_SELECTION' | 'INVALID_QUANTITY' | 'NO_RAG_CONTEXT' | 'GENERATION_FAILED' | 'SEMANTIC_REJECTED' | 'PERSISTENCE_FAILED'
 export interface SafeStudyQuestion {
   attempt: number; questao_id: number; status: 'created' | 'duplicate'; disciplina: string; assunto: string
