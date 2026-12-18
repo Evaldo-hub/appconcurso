@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import Link from 'next/link'
@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { createClient } from '@/lib/supabase/client'
+import { isBootstrapAdminEmail } from '@/lib/auth/initial-concurso'
 
 interface OnboardingContest {
   id: number
@@ -29,10 +30,23 @@ const registerSchema = z.object({
   email: z.string().email('Email inválido'),
   password: z.string().min(6, 'A senha deve ter pelo menos 6 caracteres'),
   confirmPassword: z.string().min(6, 'Confirme sua senha'),
-  concursoInicialId: z.string().regex(/^[1-9]\d*$/, 'Selecione um concurso'),
-}).refine((data) => data.password === data.confirmPassword, {
-  message: 'As senhas não coincidem',
-  path: ['confirmPassword'],
+  concursoInicialId: z.string().optional(),
+}).superRefine((data, context) => {
+  if (data.password !== data.confirmPassword) {
+    context.addIssue({
+      code: 'custom',
+      message: 'As senhas não coincidem',
+      path: ['confirmPassword'],
+    })
+  }
+
+  if (!isBootstrapAdminEmail(data.email) && !/^[1-9]\d*$/.test(data.concursoInicialId ?? '')) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Selecione um concurso',
+      path: ['concursoInicialId'],
+    })
+  }
 })
 
 type RegisterFormData = z.infer<typeof registerSchema>
@@ -41,6 +55,7 @@ export default function RegisterPage() {
   const router = useRouter()
   const { register: registerUser, loading } = useAuth()
   const [error, setError] = useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [contests, setContests] = useState<OnboardingContest[]>([])
   const [contestsLoading, setContestsLoading] = useState(true)
@@ -70,23 +85,37 @@ export default function RegisterPage() {
   const {
     register,
     handleSubmit,
+    control,
     formState: { errors },
   } = useForm<RegisterFormData>({
     resolver: zodResolver(registerSchema),
   })
+  const email = useWatch({ control, name: 'email' })
+  const isBootstrapAdmin = isBootstrapAdminEmail(email ?? '')
 
   const onSubmit = async (data: RegisterFormData) => {
     setIsSubmitting(true)
     setError(null)
+    setSuccessMessage(null)
+    const isBootstrapAdminSubmission = isBootstrapAdminEmail(data.email)
 
     const result = await registerUser({
       email: data.email,
       password: data.password,
       nome: data.nome,
-      concursoInicialId: Number(data.concursoInicialId),
+      ...(
+        isBootstrapAdminSubmission
+          ? {}
+          : { concursoInicialId: Number(data.concursoInicialId) }
+      ),
     })
 
     if (result.success) {
+      if (result.needsEmailConfirmation) {
+        setSuccessMessage('Cadastro recebido. Verifique sua caixa de entrada para confirmar o e-mail e ativar a conta.')
+        setIsSubmitting(false)
+        return
+      }
       router.push('/dashboard')
     } else {
       setError(result.error || 'Erro ao fazer cadastro')
@@ -130,22 +159,36 @@ export default function RegisterPage() {
               </Alert>
             )}
 
+            {successMessage && (
+              <Alert>
+                <AlertDescription>{successMessage}</AlertDescription>
+              </Alert>
+            )}
+
             {contestsError && <Alert variant="destructive"><AlertDescription>{contestsError}</AlertDescription></Alert>}
 
-            <div className="space-y-2">
-              <Label htmlFor="concursoInicialId">Concurso que pretende estudar</Label>
-              <select
-                id="concursoInicialId"
-                disabled={contestsLoading || Boolean(contestsError)}
-                defaultValue=""
-                {...register('concursoInicialId')}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <option value="">{contestsLoading ? 'Carregando concursos...' : 'Selecione um concurso'}</option>
-                {contests.map((contest) => <option key={contest.id} value={contest.id}>{[contest.nome, contest.ano, contest.cargo, contest.especialidade].filter(Boolean).join(' — ')}</option>)}
-              </select>
-              {errors.concursoInicialId && <p className="text-sm text-destructive">{errors.concursoInicialId.message}</p>}
-            </div>
+            {isBootstrapAdmin ? (
+              <Alert>
+                <AlertDescription>
+                  Esta conta administrativa pode ser criada sem selecionar um concurso. Confirme o e-mail para ativar o acesso.
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <div className="space-y-2">
+                <Label htmlFor="concursoInicialId">Concurso que pretende estudar</Label>
+                <select
+                  id="concursoInicialId"
+                  disabled={contestsLoading || Boolean(contestsError)}
+                  defaultValue=""
+                  {...register('concursoInicialId')}
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <option value="">{contestsLoading ? 'Carregando concursos...' : 'Selecione um concurso'}</option>
+                  {contests.map((contest) => <option key={contest.id} value={contest.id}>{[contest.nome, contest.ano, contest.cargo, contest.especialidade].filter(Boolean).join(' — ')}</option>)}
+                </select>
+                {errors.concursoInicialId && <p className="text-sm text-destructive">{errors.concursoInicialId.message}</p>}
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="nome">Nome</Label>
@@ -203,7 +246,7 @@ export default function RegisterPage() {
             <Button
               type="submit"
               className="w-full"
-              disabled={isSubmitting || contestsLoading || Boolean(contestsError) || contests.length === 0 || !isSupabaseConfigured}
+              disabled={isSubmitting || (!isBootstrapAdmin && (contestsLoading || Boolean(contestsError) || contests.length === 0)) || !isSupabaseConfigured}
             >
               {isSubmitting ? 'Criando conta...' : 'Criar conta'}
             </Button>

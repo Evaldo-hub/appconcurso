@@ -38,8 +38,10 @@ export function useAuth() {
   const register = async (credentials: RegisterCredentials) => {
     try {
       const data = await authService.register(credentials)
-      setUser(data.user)
-      return { success: true }
+      if (data.session) {
+        setUser(data.user)
+      }
+      return { success: true, needsEmailConfirmation: !data.session }
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Erro ao fazer cadastro' }
     }
