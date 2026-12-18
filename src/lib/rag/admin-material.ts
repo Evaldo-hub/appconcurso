@@ -40,6 +40,7 @@ export interface RagMaterialRegistrationRepository {
   contestExists(concursoId: number): Promise<boolean>
   examBelongsToContest(provaId: number, concursoId: number): Promise<boolean>
   disciplineBelongsToSelection(discipline: string, concursoId: number, provaId: number | null): Promise<boolean>
+  subjectBelongsToSelection(subject: string, discipline: string, concursoId: number, provaId: number | null): Promise<boolean>
   duplicateExists(concursoId: number, provaId: number | null, githubPath: string): Promise<boolean>
   insertMaterial(material: RagMaterialInsert): Promise<RagMaterialInsertRow>
 }
@@ -49,9 +50,9 @@ export interface ExistingGitHubFileChecker {
 }
 
 export class RagMaterialRegistrationError extends Error {
-  readonly code: 'INVALID_CONTEST' | 'INVALID_EXAM' | 'INVALID_DISCIPLINE' | 'DUPLICATE' | 'GITHUB_FILE_NOT_FOUND' | 'GITHUB_FILE_CHECK_FAILED' | 'INSERT_FAILED'
+  readonly code: 'INVALID_CONTEST' | 'INVALID_EXAM' | 'INVALID_DISCIPLINE' | 'INVALID_SUBJECT' | 'DUPLICATE' | 'GITHUB_FILE_NOT_FOUND' | 'GITHUB_FILE_CHECK_FAILED' | 'INSERT_FAILED'
 
-  constructor(code: 'INVALID_CONTEST' | 'INVALID_EXAM' | 'INVALID_DISCIPLINE' | 'DUPLICATE' | 'GITHUB_FILE_NOT_FOUND' | 'GITHUB_FILE_CHECK_FAILED' | 'INSERT_FAILED') {
+  constructor(code: 'INVALID_CONTEST' | 'INVALID_EXAM' | 'INVALID_DISCIPLINE' | 'INVALID_SUBJECT' | 'DUPLICATE' | 'GITHUB_FILE_NOT_FOUND' | 'GITHUB_FILE_CHECK_FAILED' | 'INSERT_FAILED') {
     super(code)
     this.code = code
     this.name = 'RagMaterialRegistrationError'
@@ -113,6 +114,9 @@ export async function validateRagMaterialRegistration(
   }
   if (!(await repository.disciplineBelongsToSelection(input.disciplina, concursoId, input.prova_id))) {
     throw new RagMaterialRegistrationError('INVALID_DISCIPLINE')
+  }
+  if (input.assunto !== null && !(await repository.subjectBelongsToSelection(input.assunto, input.disciplina, concursoId, input.prova_id))) {
+    throw new RagMaterialRegistrationError('INVALID_SUBJECT')
   }
   if (await repository.duplicateExists(concursoId, input.prova_id, input.github_path)) {
     throw new RagMaterialRegistrationError('DUPLICATE')

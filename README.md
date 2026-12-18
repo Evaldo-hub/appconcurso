@@ -119,6 +119,8 @@ A tela **Gerar questões com IA** lista os concursos autorizados para a conta. A
 
 O arquivo precisa ser ingerido com sucesso no RAG, não apenas enviado ao repositório. A geração consulta conteúdos compatíveis com o concurso e a prova selecionados e não prossegue quando não encontra contexto. Confira o status dos materiais na administração do concurso e as configurações de IA do servidor.
 
+Ao cadastrar um material RAG, o assunto é opcional e vem do catálogo da disciplina e da prova selecionadas; para material geral do concurso, a lista reúne os assuntos das provas do concurso. Um assunto específico limita a recuperação a esse assunto. Sem assunto, o material pode atender a diversos assuntos da disciplina. Subassuntos informados também restringem a recuperação.
+
 ## Documentação Adicional
 
 - `SETUP_ENV.md` - Configuração de variáveis de ambiente

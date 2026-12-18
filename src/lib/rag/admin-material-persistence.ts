@@ -3,6 +3,7 @@ import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { listarDisciplinasDaProva, listarDisciplinasDoConcurso, type NormalizedSelectionCatalog } from '@/lib/contest-catalog/selection'
 import { loadNormalizedTaxonomyForContest } from '@/lib/contest-catalog/queries'
+import { listRagMaterialSubjects } from './admin-material-discipline'
 import type { RagMaterialInsert, RagMaterialInsertRow, RagMaterialRegistrationRepository } from './admin-material'
 
 export function createRagMaterialRegistrationRepository(admin: SupabaseClient): RagMaterialRegistrationRepository {
@@ -24,6 +25,10 @@ export function createRagMaterialRegistrationRepository(admin: SupabaseClient): 
         ? listarDisciplinasDoConcurso(catalog, concursoId)
         : listarDisciplinasDaProva(catalog, provaId)
       return disciplines.includes(discipline)
+    },
+    async subjectBelongsToSelection(subject, discipline, concursoId, provaId) {
+      const taxonomy = await loadNormalizedTaxonomyForContest(admin, concursoId)
+      return listRagMaterialSubjects({ contests: [], exams: [], taxonomy }, concursoId, provaId, discipline).includes(subject)
     },
     async duplicateExists(concursoId, provaId, githubPath) {
       let query = admin.from('materiais_concurso').select('id').eq('concurso_id', concursoId).eq('github_path', githubPath)

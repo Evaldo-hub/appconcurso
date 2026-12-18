@@ -108,6 +108,10 @@ export function listarAssuntosDaProva(catalog: NormalizedSelectionCatalog, examI
   return orderedDistinct(catalog.taxonomy.filter((row) => row.examId === examId && row.discipline === discipline), (row) => row.subject, (row) => row.subjectOrder ?? row.order)
 }
 
+export function listarAssuntosDoConcurso(catalog: NormalizedSelectionCatalog, contestId: number, discipline: string) {
+  return orderedDistinct(catalog.taxonomy.filter((row) => row.contestId === contestId && row.discipline === discipline), (row) => row.subject, (row) => row.subjectOrder ?? row.order)
+}
+
 export function listarSubassuntosDaProva(catalog: NormalizedSelectionCatalog, examId: number, discipline: string, subject: string) {
   return orderedDistinct(catalog.taxonomy.filter((row) => row.examId === examId && row.discipline === discipline && row.subject === subject), (row) => row.subsubject, (row) => row.subsubjectOrder ?? row.order)
 }

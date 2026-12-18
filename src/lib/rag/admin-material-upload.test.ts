@@ -46,6 +46,7 @@ function fixture(options: { duplicate?: boolean; githubExists?: boolean; githubF
     contestExists: async () => true,
     examBelongsToContest: async () => options.examValid ?? true,
     disciplineBelongsToSelection: async () => true,
+    subjectBelongsToSelection: async () => true,
     duplicateExists: async () => options.duplicate ?? false,
     insertMaterial: async (value) => {
       if (options.insertFails) throw new Error('db unavailable')
@@ -160,6 +161,15 @@ test('duplicidade no banco e prova cross-concurso impedem consulta/escrita GitHu
   await assert.rejects(uploadAndRegisterRagMaterial(cross.dependencies, 7, withExam, file('novo.pdf', '%PDF-', 'application/pdf')), (error) => error instanceof RagMaterialRegistrationError && error.code === 'INVALID_EXAM')
   assert.equal(cross.githubWrites.length, 0)
   assert.equal(cross.inserted.length, 0)
+})
+
+test('assunto inválido impede envio ao GitHub e cadastro do material', async () => {
+  const state = fixture()
+  state.dependencies.registration.subjectBelongsToSelection = async () => false
+  const selected = ragMaterialUploadMetadataSchema.parse({ ...rawMetadata, assunto: 'Outro assunto' })
+  await assert.rejects(uploadAndRegisterRagMaterial(state.dependencies, 7, selected, file('novo.pdf', '%PDF-', 'application/pdf')), (error) => error instanceof RagMaterialRegistrationError && error.code === 'INVALID_SUBJECT')
+  assert.equal(state.githubWrites.length, 0)
+  assert.equal(state.inserted.length, 0)
 })
 
 test('conflito GitHub não sobrescreve e não cadastra metadado', async () => {

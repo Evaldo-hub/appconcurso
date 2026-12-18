@@ -31,6 +31,7 @@ function repository(overrides: Partial<RagMaterialRegistrationRepository> = {}) 
     contestExists: async () => true,
     examBelongsToContest: async () => true,
     disciplineBelongsToSelection: async () => true,
+    subjectBelongsToSelection: async () => true,
     duplicateExists: async () => false,
     insertMaterial: async (material) => { inserted.push(material); return { id: 17 } },
     ...overrides,
@@ -72,6 +73,9 @@ test('formulário exige seleção explícita e oferece os valores exatos do banc
   assert.match(source, /name="disciplina"[\s\S]*?required/)
   assert.match(source, /<option value="" disabled>Selecione a disciplina<\/option>/)
   assert.doesNotMatch(source, /<Field name="disciplina"/)
+  assert.match(source, /name="assunto"[^>]*value=\{subject\}/)
+  assert.match(source, /Todos os assuntos da disciplina/)
+  assert.match(source, /listRagMaterialSubjects/)
 })
 
 test('rejeita campo obrigatório vazio e paths claramente inválidos', () => {
@@ -104,6 +108,23 @@ test('valida disciplina canônica no servidor para prova específica e material 
   const specific = ragMaterialBrowserInputSchema.parse({ ...rawInput, prova_id: '22', disciplina: 'Disciplina canônica' })
   const accepted = repository({
     disciplineBelongsToSelection: async (discipline, contestId, proofId) => discipline === 'Disciplina canônica' && contestId === 7 && proofId === 22,
+  })
+
+  test('valida assunto no escopo antes de cadastrar e aceita material geral', async () => {
+    const input = ragMaterialBrowserInputSchema.parse({ ...rawInput, prova_id: '22', assunto: 'Direitos fundamentais' })
+    const accepted = repository({
+      subjectBelongsToSelection: async (subject, discipline, contestId, proofId) => subject === 'Direitos fundamentais' && discipline === 'Direito Constitucional' && contestId === 7 && proofId === 22,
+    })
+    await registerRagMaterial(accepted.repo, 7, input)
+    assert.equal(accepted.inserted[0].assunto, 'Direitos fundamentais')
+    const rejected = repository({ subjectBelongsToSelection: async () => false })
+    await assert.rejects(registerRagMaterial(rejected.repo, 7, input), (error) => error instanceof RagMaterialRegistrationError && error.code === 'INVALID_SUBJECT')
+    assert.equal(rejected.inserted.length, 0)
+    await registerRagMaterial(rejected.repo, 7, { ...input, assunto: null })
+    assert.equal(rejected.inserted.length, 1)
+    let githubCalls = 0
+    await assert.rejects(registerExistingRagMaterial(rejected.repo, { checkFile: async () => { githubCalls++; return { exists: true, type: 'file' } } }, 7, input), (error) => error instanceof RagMaterialRegistrationError && error.code === 'INVALID_SUBJECT')
+    assert.equal(githubCalls, 0)
   })
   await registerRagMaterial(accepted.repo, 7, specific)
   assert.equal(accepted.inserted[0]?.disciplina, 'Disciplina canônica')
@@ -201,7 +222,7 @@ test('novo material sem ingestão fica PENDING, com zero documents, sem alterar 
 
 test('contrato de cadastro não oferece operações de ingestão, embeddings ou documents', () => {
   const { repo } = repository()
-  assert.deepEqual(Object.keys(repo).sort(), ['contestExists', 'disciplineBelongsToSelection', 'duplicateExists', 'examBelongsToContest', 'insertMaterial'])
+  assert.deepEqual(Object.keys(repo).sort(), ['contestExists', 'disciplineBelongsToSelection', 'duplicateExists', 'examBelongsToContest', 'insertMaterial', 'subjectBelongsToSelection'])
   const input: ValidatedRagMaterialInput = ragMaterialBrowserInputSchema.parse(rawInput)
   assert.equal('concurso_id' in input, false)
 })
