@@ -27,6 +27,20 @@ export interface RagUploadFile {
   size: number
   arrayBuffer(): Promise<ArrayBuffer>
 }
+
+export function isRagUploadFile(value: unknown): value is File {
+  return typeof value === 'object'
+    && value !== null
+    && 'name' in value
+    && typeof value.name === 'string'
+    && 'type' in value
+    && typeof value.type === 'string'
+    && 'size' in value
+    && typeof value.size === 'number'
+    && 'arrayBuffer' in value
+    && typeof value.arrayBuffer === 'function'
+}
+
 export interface RagUploadContestContext { organization: string; year: number | null }
 export interface RagMaterialUploadDependencies {
   uploadId: string

@@ -11,7 +11,7 @@ import { createRagMaterialRegistrationRepository } from '@/lib/rag/admin-materia
 import { ragMaterialBrowserInputSchema, RagMaterialRegistrationError, registerExistingRagMaterial } from '@/lib/rag/admin-material'
 import { createGitHubMaterialFileChecker, createGitHubMaterialWriter } from '@/lib/rag/github-loader'
 import { getRagGitHubConfig } from '@/lib/rag/config'
-import { ragMaterialUploadMetadataSchema, RagMaterialUploadError, sanitizeRagUploadDiagnostic, uploadAndRegisterRagMaterial } from '@/lib/rag/admin-material-upload'
+import { isRagUploadFile, ragMaterialUploadMetadataSchema, RagMaterialUploadError, sanitizeRagUploadDiagnostic, uploadAndRegisterRagMaterial } from '@/lib/rag/admin-material-upload'
 import { executeStartRagIngestion, failedStartRagIngestion, successfulStartRagIngestion, type StartRagIngestionResult } from '@/lib/rag/admin-start-ingestion'
 import { RAG_CONFIG, RagGitHubConfigError, getRagServerConfig } from '@/lib/rag/config'
 import { createGoogleEmbeddingClient } from '@/lib/rag/embeddings'
@@ -112,9 +112,19 @@ export async function uploadRagMaterialAction(routeConcursoId: number, formData:
     assunto: formData.get('assunto'), subassunto: formData.get('subassunto'), categoria: formData.get('categoria'),
     categoria_documental: formData.get('categoria_documental'),
   })
-  const file = formData.get('arquivo')
-  if (!metadata.success || !(file instanceof File) || !Number.isSafeInteger(routeConcursoId) || routeConcursoId < 1) {
-    console.error('[RAG_UPLOAD][ERROR]', { uploadId, stage: 'form-validation', errorName: 'ValidationError', errorMessage: 'RAG_UPLOAD_INVALID_FORM' })
+  const fileEntry = formData.get('arquivo')
+  const file = isRagUploadFile(fileEntry) ? fileEntry : null
+  if (!metadata.success || !file || !Number.isSafeInteger(routeConcursoId) || routeConcursoId < 1) {
+    console.error('[RAG_UPLOAD][ERROR]', {
+      uploadId,
+      stage: 'form-validation',
+      errorName: 'ValidationError',
+      errorMessage: 'RAG_UPLOAD_INVALID_FORM',
+      invalidMetadataFields: metadata.success ? [] : [...new Set(metadata.error.issues.map((issue) => issue.path.join('.')))],
+      fileEntryType: fileEntry === null ? 'missing' : typeof fileEntry,
+      fileShapeValid: file !== null,
+      contestIdValid: Number.isSafeInteger(routeConcursoId) && routeConcursoId > 0,
+    })
     console.info('[RAG_UPLOAD][14]', { uploadId, stage: 'redirect-start', outcome: 'upload_invalid' })
     redirect(`/admin/concursos/${routeConcursoId}?material_status=upload_invalid`)
   }

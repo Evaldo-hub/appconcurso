@@ -4,6 +4,7 @@ import { RagMaterialRegistrationError, type RagMaterialInsert, type RagMaterialR
 import { createGitHubMaterialFileChecker, createGitHubMaterialWriter, RagGitHubRequestError } from './github-loader'
 import {
   buildRagUploadPath,
+  isRagUploadFile,
   MAX_RAG_UPLOAD_BYTES,
   ragMaterialUploadMetadataSchema,
   RagMaterialUploadError,
@@ -30,6 +31,13 @@ function file(name: string, content: string | Uint8Array, type: string): RagUplo
   const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content
   return { name, type, size: bytes.byteLength, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer }
 }
+
+test('identifica arquivos de FormData pela interface File sem depender de instanceof', () => {
+  const candidate = file('material.pdf', '%PDF-1.7', 'application/pdf')
+  assert.equal(isRagUploadFile(candidate), true)
+  assert.equal(isRagUploadFile('material.pdf'), false)
+  assert.equal(isRagUploadFile(null), false)
+})
 
 function fixture(options: { duplicate?: boolean; githubExists?: boolean; githubFails?: boolean; insertFails?: boolean; examValid?: boolean } = {}) {
   const inserted: RagMaterialInsert[] = []
