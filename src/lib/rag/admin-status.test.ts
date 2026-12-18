@@ -50,7 +50,7 @@ test('conta somente documents rag-v2 pertencentes a ingestões ativas selecionad
 
 test('resume materiais, erros e contagens da ingestão ativa', () => {
   const materials: RagMaterialAdminRow[] = [1, 2, 3, 4, 5].map((id) => ({
-    id, titulo: `Material ${id}`, tipo_arquivo: 'pdf', tipo_fonte: 'arquivo', github_path: `arquivo-${id}.pdf`,
+    id, titulo: `Material ${id}`, tipo_arquivo: 'pdf', github_path: `arquivo-${id}.pdf`,
     concurso_id: 7, prova_id: null, ativo: true,
   }))
   const base: Omit<RagIngestionAdminRow, 'id' | 'material_id' | 'status' | 'ativa' | 'total_chunks' | 'erro'> = {

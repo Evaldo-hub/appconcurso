@@ -15,7 +15,7 @@ function ingestion(status: string, active = false, id = 1): RagAdminIngestion {
 }
 
 function material(history: RagAdminIngestion[], active = true): RagAdminMaterial {
-  return { materialId: 8, title: 'Material', fileType: 'txt', sourceType: 'arquivo', githubPath: 'safe/file.txt',
+  return { materialId: 8, title: 'Material', fileType: 'txt', githubPath: 'safe/file.txt',
     concursoId: 7, provaId: null, provaLabel: null, active, ragStatus: history.length ? 'ERROR' : 'PENDING',
     activeIngestion: history.find((item) => item.active && item.status === 'concluida') ?? null, ingestionHistory: history }
 }

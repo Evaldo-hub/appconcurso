@@ -15,7 +15,7 @@ function ingestion(overrides: Partial<RagAdminIngestion> = {}): RagAdminIngestio
 
 function material(history: RagAdminIngestion[], active = true): RagAdminMaterial {
   return {
-    materialId: 10, title: 'Material', fileType: 'pdf', sourceType: 'arquivo', githubPath: 'safe/file.pdf',
+    materialId: 10, title: 'Material', fileType: 'pdf', githubPath: 'safe/file.pdf',
     concursoId: 7, provaId: null, provaLabel: null, active, ragStatus: 'READY',
     activeIngestion: history.find((item) => item.active && item.status === 'concluida') ?? null,
     ingestionHistory: history,

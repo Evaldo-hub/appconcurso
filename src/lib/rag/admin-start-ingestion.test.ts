@@ -6,7 +6,7 @@ import { canStartInitialRagIngestion, executeStartRagIngestion, failedStartRagIn
 
 function material(status: RagAdminMaterialStatus, active = true, hasHistory = status !== 'PENDING'): RagAdminMaterial {
   return {
-    materialId: 10, title: 'Material', fileType: 'pdf', sourceType: 'arquivo', githubPath: 'safe/file.pdf',
+    materialId: 10, title: 'Material', fileType: 'pdf', githubPath: 'safe/file.pdf',
     concursoId: 7, provaId: null, provaLabel: null, active, ragStatus: status, activeIngestion: null,
     ingestionHistory: hasHistory ? [{ ingestionId: 1, status: 'erro', active: false, totalChunks: 0, documentCount: 0,
       error: null, embeddingProvider: 'google', embeddingModel: 'gemini-embedding-2', embeddingDimensions: 768,

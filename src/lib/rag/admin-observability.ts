@@ -12,7 +12,7 @@ export class RagAdminObservabilityError extends Error {
 export async function loadRagAdminSnapshot(admin: SupabaseClient, concursoId: number) {
   if (!Number.isSafeInteger(concursoId) || concursoId < 1) throw new RagAdminObservabilityError()
   const [materialsResult, examsResult] = await Promise.all([
-    admin.from('materiais_concurso').select('id,titulo,tipo_arquivo,tipo_fonte,github_path,concurso_id,prova_id,ativo').eq('concurso_id', concursoId).order('id'),
+    admin.from('materiais_concurso').select('id,titulo,tipo_arquivo,github_path,concurso_id,prova_id,ativo').eq('concurso_id', concursoId).order('id'),
     admin.from('provas').select('id,nome').eq('concurso_id', concursoId),
   ])
   if (materialsResult.error || examsResult.error) throw new RagAdminObservabilityError()

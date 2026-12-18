@@ -37,7 +37,7 @@ test('persistence chama uma única vez a RPC com razão canônica', async () => 
 
 test('histórico failed após recuperação classifica material como RETRY_FAILED', () => {
   const row = (id: number): RagAdminIngestion => ({ ingestionId: id, status: 'erro', active: false, totalChunks: 0, documentCount: 0, error: 'falha', embeddingProvider: 'google', embeddingModel: 'gemini-embedding-2', embeddingDimensions: 768, ingestionVersion: 'rag-v2', chunkingVersion: 'semantic-v1', startedAt: '', concludedAt: '', createdAt: '' })
-  const material: RagAdminMaterial = { materialId: 8, title: 'CF', fileType: 'pdf', sourceType: 'arquivo', githubPath: 'cf.pdf', concursoId: 7, provaId: null, provaLabel: null, active: true, ragStatus: 'ERROR', activeIngestion: null, ingestionHistory: [14, 15, 16, 17, 21].map(row) }
+  const material: RagAdminMaterial = { materialId: 8, title: 'CF', fileType: 'pdf', githubPath: 'cf.pdf', concursoId: 7, provaId: null, provaLabel: null, active: true, ragStatus: 'ERROR', activeIngestion: null, ingestionHistory: [14, 15, 16, 17, 21].map(row) }
   assert.equal(classifyRagIngestionMode(material), 'RETRY_FAILED')
   assert.deepEqual(material.ingestionHistory.map((item) => item.ingestionId), [14, 15, 16, 17, 21])
 })

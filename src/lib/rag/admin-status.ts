@@ -21,7 +21,6 @@ export interface RagAdminMaterial {
   materialId: number
   title: string
   fileType: string | null
-  sourceType: string | null
   githubPath: string
   concursoId: number
   provaId: number | null
@@ -46,7 +45,7 @@ export interface RagAdminSummary {
 export interface RagAdminSnapshot { summary: RagAdminSummary; materials: RagAdminMaterial[] }
 
 export interface RagMaterialAdminRow {
-  id: number; titulo: string; tipo_arquivo: string | null; tipo_fonte: string | null; github_path: string | null
+  id: number; titulo: string; tipo_arquivo: string | null; github_path: string | null
   concurso_id: number; prova_id: number | null; ativo: boolean
 }
 export interface RagIngestionAdminRow {
@@ -99,7 +98,7 @@ export function buildRagAdminSnapshot(
     const ragStatus = deriveRagMaterialStatus(history)
     return {
       materialId: material.id, title: material.titulo, fileType: material.tipo_arquivo,
-      sourceType: material.tipo_fonte, githubPath: material.github_path ?? '', concursoId: material.concurso_id,
+      githubPath: material.github_path ?? '', concursoId: material.concurso_id,
       provaId: material.prova_id, provaLabel: material.prova_id === null ? null : provaLabels.get(material.prova_id) ?? null,
       active: material.ativo, ragStatus,
       activeIngestion: history.find((item) => item.active && item.status === 'concluida') ?? null,

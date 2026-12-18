@@ -32,7 +32,6 @@ export type RagMaterialBrowserInput = z.input<typeof ragMaterialBrowserInputSche
 export type ValidatedRagMaterialInput = z.output<typeof ragMaterialBrowserInputSchema>
 export type RagMaterialInsert = ValidatedRagMaterialInput & {
   concurso_id: number
-  tipo_fonte: 'arquivo'
   ativo: true
 }
 export type RagMaterialInsertRow = { id: number }
@@ -94,7 +93,6 @@ async function insertRagMaterial(
     return await repository.insertMaterial({
       ...input,
       concurso_id: concursoId,
-      tipo_fonte: 'arquivo',
       ativo: true,
     })
   } catch {

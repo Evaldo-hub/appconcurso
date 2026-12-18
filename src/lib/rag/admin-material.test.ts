@@ -86,7 +86,7 @@ test('cadastra material geral somente em materiais_concurso', async () => {
   const { repo, inserted } = repository()
   const result = await registerRagMaterial(repo, 7, input)
   assert.equal(result.id, 17)
-  assert.deepEqual(inserted, [{ ...input, concurso_id: 7, tipo_fonte: 'arquivo', ativo: true }])
+  assert.deepEqual(inserted, [{ ...input, concurso_id: 7, ativo: true }])
 })
 
 test('aceita prova pertencente ao concurso e rejeita prova cross-concurso', async () => {
@@ -187,7 +187,7 @@ test('github_path inválido falha no payload antes de GitHub ou banco', () => {
 })
 
 test('novo material sem ingestão fica PENDING, com zero documents, sem alterar READY ou documents ativos', () => {
-  const material = (id: number): RagMaterialAdminRow => ({ id, titulo: `Material ${id}`, tipo_arquivo: 'pdf', tipo_fonte: 'arquivo', github_path: `path/${id}.pdf`, concurso_id: 7, prova_id: null, ativo: true })
+  const material = (id: number): RagMaterialAdminRow => ({ id, titulo: `Material ${id}`, tipo_arquivo: 'pdf', github_path: `path/${id}.pdf`, concurso_id: 7, prova_id: null, ativo: true })
   const before = buildRagAdminSnapshot(Array.from({ length: 13 }, (_, index) => material(index + 1)), [], new Map())
   const after = buildRagAdminSnapshot(Array.from({ length: 14 }, (_, index) => material(index + 1)), [], new Map())
   assert.equal(before.summary.totalMaterials, 13)
