@@ -319,7 +319,8 @@ test('23505 identifica hash primeiro, usa prova/enunciado somente com prova e re
 
 test('erro de questao_fontes permanece fora do handler 23505 e propaga rollback', async () => {
   const sql = await readFile('supabase/migrations/20260925_020_add_atomic_rag_question_persistence.sql', 'utf8')
-  const handlerEnd = sql.indexOf('end;\n\n  insert into public.questao_fontes')
-  assert.ok(handlerEnd > sql.indexOf('exception when unique_violation'))
-  assert.equal(sql.indexOf('exception when unique_violation', handlerEnd + 1), -1)
+  const normalized = sql.replace(/\r\n/g, '\n')
+  const handlerEnd = normalized.indexOf('end;\n\n  insert into public.questao_fontes')
+  assert.ok(handlerEnd > normalized.indexOf('exception when unique_violation'))
+  assert.equal(normalized.indexOf('exception when unique_violation', handlerEnd + 1), -1)
 })

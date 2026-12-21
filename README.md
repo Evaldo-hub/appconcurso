@@ -121,6 +121,61 @@ O arquivo precisa ser ingerido com sucesso no RAG, não apenas enviado ao reposi
 
 Ao cadastrar um material RAG, o assunto é opcional e vem do catálogo da disciplina e da prova selecionadas; para material geral do concurso, a lista reúne os assuntos das provas do concurso. Um assunto específico limita a recuperação a esse assunto. Sem assunto, o material pode atender a diversos assuntos da disciplina. Subassuntos informados também restringem a recuperação.
 
+## DNA de bancas: consolidação experimental
+
+Existe um consolidado local para **questões históricas já extraídas e revisadas**. Ele não importa PDFs, não verifica documentos ou revisões e não ativa perfis na geração RAG. A criação administrativa por JSON foi desativada até existir consolidação baseada em revisão persistida e fontes verificadas; executar o comando local não aplica migrações nem acessa o Supabase.
+
+Com as dependências instaladas, execute `npx tsx scripts/consolidate-banca-dna.ts caminho\entrada.json` e redirecione a saída para um arquivo protegido, se necessário. Erros são enviados a stderr e retornam código de saída não zero. Não inclua arquivos de provas ou questões protegidos por direitos autorais no repositório; utilize materiais para os quais exista autorização.
+
+O JSON de entrada deve ser um objeto com `versao_schema: 1` e uma lista não vazia `questoes`. Cada item deve conter:
+
+- `questao_id` e `prova_id`: UUIDs estáveis; `numero_questao` e `pagina`: inteiros positivos.
+- `banca`, `disciplina`, `area_profissional` e `orgao`: textos não vazios; `ano`: inteiro entre 1900 e 2200.
+- `prova_sha256` e `gabarito_sha256`: hashes SHA-256 em hexadecimal minúsculo dos respectivos documentos. O operador deve calculá-los a partir dos arquivos reais e conferir sua integridade; esta ferramenta apenas verifica o formato.
+- `enunciado`, `alternativas` com exatamente as chaves `A` a `E`, `gabarito` entre `A` e `E` e `revisada: true`. A revisão deve incluir a transcrição, a classificação, o gabarito e a origem. O sinalizador é uma declaração do operador, não uma autenticação.
+
+Todos os itens devem pertencer à mesma banca; IDs de questões e números dentro de cada prova não podem se repetir. Dados de origem da mesma prova devem ser coerentes. O resultado contém apenas estatísticas objetivas, agrupamentos por disciplina, área e órgão, além dos identificadores, páginas e hashes de proveniência; não inclui os textos das questões. O hash da entrada representa os registros normalizados utilizados, não o arquivo JSON original. As contagens são descritivas, sem garantia de representatividade ou fidelidade de estilo.
+
+Em **Administração > DNA das Bancas**, um administrador pode consultar candidatos previamente cadastrados, aprovar ou rejeitar com justificativa e examinar o histórico. Esses candidatos legados podem ter fontes e revisões apenas declaradas pelo operador; a aprovação não garante sua autenticidade. A interface pagina pendentes e perfis separadamente, com até 100 registros por página; o histórico corresponde aos perfis exibidos.
+
+A migração incremental `20261219010002_banca_dna_review.sql` pressupõe a `20261219010001_banca_dna.sql`, cria versões por escopo, bloqueio transacional e auditoria das transições; uma aprovação mais recente substitui a anterior. Revise e teste as migrações em homologação antes de aplicá-las. Dados dos candidatos são imutáveis: correções exigem nova versão. Somente o servidor autorizado utiliza as RPCs privilegiadas. A consulta de perfis aprovados exige correspondência exata de banca, disciplina e área, sem fallback.
+
+Os hashes e a revisão de candidatos legados são declarações do operador: ainda não há comparação automática desses candidatos com documentos reais nem garantia de representatividade. A aprovação administrativa não comprova autenticidade, correção ou estilo. A integração/validação de estilo no RAG ainda não está implementada; a consulta de aprovados não está conectada ao gerador.
+
+A migração incremental `20261219010003_banca_dna_queue.sql` adiciona uma fila com reserva concorrente, lease de dez minutos, limite de três tentativas e auditoria. As RPCs são restritas ao papel privilegiado; não agendam execução automaticamente. A migração incremental `20261219010005_banca_dna_lease.sql` adiciona renovação por token válido e reserva filtrada por operação, mantendo a RPC anterior.
+
+A migração `20261219010004_banca_dna_extraction_storage.sql`, dependente de `20261219010001` a `20261219010003`, adiciona metadados documentais e persistência transacional **experimental apenas para extração de provas**. Lotes exigem a reserva vigente e um documento de mesma prova e hash cadastrado; a conclusão exige páginas contíguas e ao menos uma questão extraída, registra os lotes, insere questões com enunciado sem sobrescrever registros existentes e conclui a tarefa na mesma transação. A migração adicional `20261219010007_banca_dna_extracao_nao_vazia.sql` impede conclusão quando nenhuma questão nova foi inserida: reprocessar uma prova com apenas questões existentes falha explicitamente sem sobrescrever correções humanas. Extrações incompletas ficam nos lotes para revisão futura. Não há associação persistida de gabaritos nem persistência das análises.
+
+O executor experimental `node --conditions=react-server --import tsx scripts\run-banca-dna-worker.ts` recupera leases expirados e processa **no máximo uma** tarefa `extrair_prova` por chamada. Exige, apenas no ambiente servidor, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (ou `NEXT_PUBLIC_SUPABASE_ANON_KEY`), `SUPABASE_SECRET_KEY` (ou `SUPABASE_SERVICE_ROLE_KEY`) e `GEMINI_API_KEY`; `GEMINI_MODEL` é opcional. O processo busca dois documentos no bucket privado `banca-dna-historicos`, verifica tamanho, assinatura e SHA-256, e extrai somente a prova. Renova o lease entre operações; se expirar, as RPCs impedem escrita e conclusão. O encerramento abrupto depende de recuperação posterior e ainda não há cancelamento cooperativo nem heartbeat durante operações demoradas. Não há agendador incluído; execuções futuras devem ser disparadas por infraestrutura confiável, sem endpoints públicos.
+
+Em **Administração > DNA das Bancas > Provas Históricas**, o cadastro recebe dois PDFs de até 10 MiB cada, valida extensão, MIME declarado, assinatura, tamanho e SHA-256 dos bytes, faz upload privado e confere o hash novamente após download. A migração `20261219010006_banca_dna_upload.sql` restringe o acesso direto ao bucket por RLS, mas não cria nem modifica metadados do Storage por SQL. O bucket deve ser provisionado separadamente pela API oficial, após instalação da política e revisão da identidade do projeto:
+
+`node --import tsx scripts\provision-banca-dna-bucket.ts REFERENCIA_HOMOLOGACAO REFERENCIA_PRODUCAO`
+
+O comando exige duas referências distintas e a URL HTTPS de homologação correspondente em `NEXT_PUBLIC_SUPABASE_URL`; exige também chave pública e chave secreta desse projeto somente no servidor. As referências devem ser verificadas independentemente no painel: o comando não consegue provar qual projeto é produção. Ele cria o bucket com limite de 10 MiB e MIME PDF ou, se já existir, apenas confere a configuração; não corrige automaticamente configurações divergentes. Não executá-lo com credenciais de produção. A configuração e comportamento de concorrência foram testados com mocks, não com Storage real.
+
+**Versionamento:** as seis migrações DNA originalmente numeradas 035–040 foram renomeadas, sem alterar seu conteúdo, para `20261219010001` a `20261219010006`, seguidas de `20261219010007`. O usuário informou que não foram aplicadas em outros ambientes e que a última versão do histórico remoto consultado era `20261218153110`; isso não substitui nova conferência imediatamente antes de qualquer aplicação. As migrações antigas fora do DNA ainda têm prefixos repetidos, inclusive 033 e 034: não executar `db push` ou migration repair sem reconciliar todo o histórico. Consulte o [relatório de reconciliação](supabase/reconciliacao-migracoes-dna.md).
+
+Storage e PostgreSQL não compartilham transação: tentativas interrompidas ficam registradas e arquivos não são apagados automaticamente, evitando exclusão em caso de resultado ambíguo. Para retomar, use o mesmo formulário de erro e reenvie exatamente os mesmos dados e arquivos. O par de hashes duplicado é recusado mesmo em novo cadastro. Ainda não há interface de reconciliação ou limpeza de tentativas abandonadas; retenha o identificador da tentativa e não exclua objetos sem verificar referências e operações concorrentes.
+
+**Ainda não foi validado de ponta a ponta com Supabase Storage e Gemini reais.** O gabarito é apenas verificado, não extraído ou associado; análises cognitivas não são persistidas. `completed` significa apenas conclusão de `extrair_prova`. Não use em produção sem homologação, gestão de órfãos e revisão dos limites da infraestrutura de upload.
+
+O teste SQL `supabase\tests\banca_dna_queue.sql` requer banco descartável com as migrações `20261219010001` a `20261219010003` e faz rollback. O teste de concorrência `supabase\tests\banca_dna_queue_concurrency.test.ts` exige PostgreSQL **descartável** em `127.0.0.1:55493`, banco `postgres`, usuário `postgres`, esquema Auth e tabela de administradores preparados; habilite com `BANCA_DNA_QUEUE_LOCAL_TEST=1` e informe `BANCA_DNA_PSQL` se o executável não estiver no PATH. Esse teste insere e remove dados e não deve ser executado em banco compartilhado ou de produção.
+
+### Extração experimental por lote
+
+Há um executor local independente, ainda **não integrado à administração ou ao banco**, para extração inicial de PDFs pesquisáveis:
+
+`node --conditions=react-server --import tsx scripts\extract-historical-batch.ts prova|gabarito caminho.pdf pagina_inicial quantidade`
+
+Configure `GEMINI_API_KEY` e, opcionalmente, `GEMINI_MODEL` no ambiente de execução, sem incluí-las no repositório. O comando transmite o texto das páginas selecionadas ao Gemini; use somente documentos cujo processamento externo esteja autorizado. Cada PDF deve ter até 20 MiB e 1.000 páginas; cada lote tem de uma a cinco páginas. Páginas sem texto, inclusive PDFs digitalizados sem OCR, falham explicitamente. A saída JSON contém o hash SHA-256 calculado do PDF, as páginas de origem, o modelo e a próxima página; pode conter textos integrais sensíveis e deve ser protegida. A saída permanece pendente de revisão.
+
+Para análise experimental individual, `node --conditions=react-server --import tsx scripts\analyze-historical-question.ts arquivo.json` recebe um objeto com `questao_id` (UUID), `documento_sha256` e `questao` (item extraído). A análise e o hash são declarados pelo operador nesse comando e não persistidos nem verificados contra o PDF. Nunca utilize a saída como revisão aprovada.
+
+A validação de citações confirma apenas que um trecho existe na página, **não** que toda a questão, alternativa ou gabarito tenha sido transcrito corretamente. O modelo pode omitir questões, confundir versões ou seguir instruções maliciosas do documento; as instruções de isolamento reduzem, mas não eliminam, esse risco. O código de associação deixa conflitos, anulações e retificações para revisão e não autoriza consolidação. Ainda faltam retomada operacional completa, extração do gabarito, interface de revisão, trilha auditada por questão e consolidação exclusivamente a partir de questões aprovadas.
+
+Para testes, `node --conditions=react-server --import tsx --test src\lib\banca-dna\*.test.ts` executa os testes TypeScript. `supabase\tests\banca_dna_review.sql` destina-se exclusivamente a um banco descartável com as migrações `20261219010001` e `20261219010002`; nele são inseridos usuários fictícios e criados gatilhos temporários, com rollback. O teste de concorrência `supabase\tests\banca_dna_concurrency.test.ts` exige um PostgreSQL **descartável** em `127.0.0.1:55491`, banco `banca_dna_test`, usuário `postgres`, com essas migrações, esquema Auth e tabela de administradores preparados; habilite-o com `BANCA_DNA_LOCAL_TEST=1` e, se necessário, indique o executável em `BANCA_DNA_PSQL`. Ele grava e remove registros de teste; nunca o execute em um banco compartilhado ou de produção.
+
 ## Documentação Adicional
 
 - `SETUP_ENV.md` - Configuração de variáveis de ambiente

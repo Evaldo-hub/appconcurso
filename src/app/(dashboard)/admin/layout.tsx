@@ -1,11 +1,12 @@
 import Link from 'next/link'
-import { BookOpen, FileText, GraduationCap, LayoutDashboard, Layers3, Trophy, Users } from 'lucide-react'
+import { BookOpen, Dna, FileText, GraduationCap, LayoutDashboard, Layers3, Trophy, Users } from 'lucide-react'
 import { requireAdmin } from '@/lib/supabase/require-admin'
 
 const mainLinks = [
   { href: '/admin', label: 'Visão geral', icon: LayoutDashboard },
   { href: '/admin/questoes', label: 'Questões', icon: BookOpen },
   { href: '/admin/usuarios', label: 'Usuários', icon: Users },
+  { href: '/admin/dna-bancas', label: 'DNA das Bancas', icon: Dna },
 ]
 
 const registrationLinks = [
