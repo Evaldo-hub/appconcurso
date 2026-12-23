@@ -10,6 +10,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:unit": "node --conditions=react-server --test --import tsx \"src/lib/banca-dna/**/*.test.ts\"",
+    "test:sql": "node scripts/run-banca-dna-db-tests.mjs sql",
+    "test:integration": "node scripts/run-banca-dna-db-tests.mjs integration",
+    "test:db": "npm run test:sql && npm run test:integration",
+    "test": "npm run test:unit",
     "typecheck": "tsc --noEmit",
     "verify:release": "npm run lint && npm run typecheck && npm run build"
   },
