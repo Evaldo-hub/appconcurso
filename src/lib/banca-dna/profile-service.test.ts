@@ -23,7 +23,7 @@ const scope = { banca: 'Banca A', disciplina: 'Direito', area_cargo: 'Jurídica'
 function setup(overrides: Partial<BoardProfileRepository> = {}, authorize = async () => ({ id: adminId })) {
   const calls: unknown[] = []
   const repo: BoardProfileRepository = {
-    async save(id, profile) { calls.push(['save', id, profile]); return profileId },
+    async save(profile) { calls.push(['save', profile]); return profileId },
     async list(status, page) { calls.push(['list', status, page]); return [row] },
     async get(id) { calls.push(['get', id]); return row },
     async findApproved(value) { calls.push(['find', value]); return null },
@@ -37,7 +37,7 @@ function setup(overrides: Partial<BoardProfileRepository> = {}, authorize = asyn
 test('salva somente candidato calculado no servidor com identidade autorizada', async () => {
   const { service, calls } = setup()
   assert.equal(await service.save(input), profileId)
-  assert.deepEqual(calls, [['save', adminId, candidate]])
+  assert.deepEqual(calls, [['save', candidate]])
   await assert.rejects(service.save({ ...input, status: 'approved' }))
   await assert.rejects(service.save({ ...input, questoes: [{ ...input.questoes[0], revisada: false }] }))
   await assert.rejects(service.save({ ...input, questoes: [input.questoes[0], { ...input.questoes[0], questao_id: adminId, numero_questao: 2, area_profissional: 'Outra' }] }))
@@ -65,6 +65,15 @@ test('consulta perfis, histórico e ausência de perfil aprovado', async () => {
   assert.deepEqual(calls, [['list', 'pending_review', 1], ['audit', [profileId]], ['find', scope]])
 })
 
+test('listagem tolerante separa perfis inválidos sem ocultar os válidos', async () => {
+  const broken = { id: adminId, banca: 'Banca B', disciplina: 'Math', area_cargo: 'X', status: 'pending_review', created_at: '2020', perfil: {} }
+  const { service } = setup({ async list() { return [row, broken] } })
+  const result = await service.listReadable('pending_review')
+  assert.deepEqual(result.valid.map((item) => item.id), [profileId])
+  assert.deepEqual(result.invalid, [{ id: adminId, banca: 'Banca B', disciplina: 'Math', area_cargo: 'X', status: 'pending_review', created_at: '2020' }])
+  await assert.rejects(setup({ async list() { return [{ ...broken, id: 'não-uuid' }] } }).service.listReadable())
+})
+
 test('consulta aprovada rejeita perfis não aprovados ou inválidos', async () => {
   const approved = { ...row, status: 'approved', aprovado_por: adminId, aprovado_em: '2020' }
   const good = setup({ async findApproved() { return approved } })
@@ -79,7 +88,7 @@ test('aprovação e rejeição validam estado, estrutura e justificativa antes d
   await service.review({ id: profileId, decisao: 'approved', justificativa: '' })
   await service.review({ id: profileId, decisao: 'rejected', justificativa: '  Inconsistente  ' })
   assert.deepEqual(calls.filter((call) => Array.isArray(call) && call[0] === 'review'), [
-    ['review', adminId, profileId, 'approved', ''], ['review', adminId, profileId, 'rejected', 'Inconsistente'],
+    ['review', profileId, 'approved', ''], ['review', profileId, 'rejected', 'Inconsistente'],
   ])
   await assert.rejects(service.review({ id: profileId, decisao: 'rejected', justificativa: '  ' }))
   await assert.rejects(setup({ async get() { return { ...row, perfil: {} } } }).service.review({ id: profileId, decisao: 'approved', justificativa: '' }))

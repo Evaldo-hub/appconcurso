@@ -1,14 +1,17 @@
 import 'server-only'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import { createClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/supabase/require-admin'
 import { createBoardProfileService, type BoardProfileRepository } from './profile-service'
 
+// Escritas usam a sessao do administrador (auth.uid() no banco). O service_role fica restrito a leituras.
 function repository(): BoardProfileRepository {
   const db = createAdminClient()
   return {
-    async save(adminId, candidate) {
-      const { data, error } = await db.rpc('banca_dna_salvar_candidato', { p_administrador: adminId, p_perfil: candidate })
+    async save(candidate) {
+      const session = await createClient()
+      const { data, error } = await session.rpc('banca_dna_salvar_candidato', { p_perfil: candidate })
       if (error) throw new Error(`BANCA_DNA_SAVE_FAILED: ${error.message}`)
       return data
     },
@@ -38,9 +41,10 @@ function repository(): BoardProfileRepository {
       if (error) throw new Error(`BANCA_DNA_AUDIT_FAILED: ${error.message}`)
       return data
     },
-    async review(adminId, id, decision, reason) {
-      const { error } = await db.rpc('banca_dna_revisar', {
-        p_administrador: adminId, p_id: id, p_decisao: decision, p_justificativa: reason,
+    async review(id, decision, reason) {
+      const session = await createClient()
+      const { error } = await session.rpc('banca_dna_revisar', {
+        p_id: id, p_decisao: decision, p_justificativa: reason,
       })
       if (error) throw new Error(`BANCA_DNA_REVIEW_FAILED: ${error.message}`)
     },

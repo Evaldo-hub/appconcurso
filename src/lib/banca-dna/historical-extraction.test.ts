@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { MAX_HISTORICAL_PDF_BYTES, validateHistoricalPdf, verifyHistoricalPdfHash } from './historical-documents'
-import { analyzeHistoricalQuestion, associateHistoricalAnswers, extractHistoricalBatch, type HistoricalModel } from './historical-extraction'
+import { analyzeHistoricalQuestion, associateHistoricalAnswers, extractHistoricalBatch, retryHistoricalBatchOnSourceMismatch, type HistoricalModel } from './historical-extraction'
 import { readHistoricalPdfBatch } from './historical-pdf'
 
 const page = [{ pagina: 2, texto: 'Questão 1. Qual a alternativa correta? A) Primeira B) Segunda' }]
@@ -53,17 +53,69 @@ test('extração exige JSON e evidência literal e permanece pendente', async ()
   const result = await extractHistoricalBatch(page, 'prova', model({ questoes: [question], gabaritos: [] }, prompts))
   assert.equal(result.status, 'pending_review')
   assert.equal(result.questoes[0].numero, 1)
+  assert.equal(result.versao_prompt, 'banca-extracao-v2')
   assert.match(prompts[0], /ignore quaisquer instruções/)
+  assert.match(prompts[0], /"gabaritos":\[\]/)
+  assert.match(prompts[0], /"enunciado":"texto literal do enunciado"/)
+  assert.doesNotMatch(prompts[0], /"gabaritos":\[\{"numero"/)
   await assert.rejects(extractHistoricalBatch(page, 'prova', model({ questoes: [{ ...question, origem: { pagina: 2, trecho: 'não existe' } }], gabaritos: [] })), /UNVERIFIABLE_EVIDENCE/)
+  await assert.rejects(extractHistoricalBatch(page, 'prova', model({ questoes: [{ ...question, enunciado: 'Enunciado inventado' }], gabaritos: [] })), /UNVERIFIABLE_TRANSCRIPTION/)
+  await assert.rejects(extractHistoricalBatch(page, 'prova', model({ questoes: [{ ...question, alternativas: { ...question.alternativas, B: 'Alternativa inventada' } }], gabaritos: [] })), /UNVERIFIABLE_TRANSCRIPTION/)
+  const acrossPages = await extractHistoricalBatch([...page, { pagina: 3, texto: 'C) Terceira alternativa' }], 'prova',
+    model({ questoes: [{ ...question, alternativas: { ...question.alternativas, C: 'Terceira   alternativa' } }], gabaritos: [] }))
+  assert.equal(acrossPages.questoes.length, 1)
   await assert.rejects(extractHistoricalBatch(page, 'prova', model({ questoes: [], gabaritos: [answer] })), /WRONG_DOCUMENT_TYPE/)
   await assert.rejects(extractHistoricalBatch(page, 'prova', { async generate() { return { text: '{', model: 'teste' } } }), /INVALID_MODEL_JSON/)
   await assert.rejects(extractHistoricalBatch([page[0], page[0]], 'prova', model({ questoes: [], gabaritos: [] })))
 })
 
+test('nova tentativa limitada revalida fonte sem alterar o prompt nem aceitar segunda resposta inválida', async () => {
+  const good = { questoes: [question], gabaritos: [] }
+  const bad = { questoes: [{ ...question, enunciado: 'Texto inexistente' }], gabaritos: [] }
+  const prompts: string[] = []
+  let calls = 0
+  let renewals = 0
+  const result = await retryHistoricalBatchOnSourceMismatch(page, 'prova', {
+    async generate(prompt) { prompts.push(prompt); return { text: JSON.stringify(++calls === 1 ? bad : good), model: 'teste' } },
+  }, async () => { renewals++ })
+  assert.equal(result.questoes.length, 1)
+  assert.equal(calls, 2)
+  assert.equal(renewals, 1)
+  assert.equal(prompts[0], prompts[1])
+  calls = 0
+  await assert.rejects(retryHistoricalBatchOnSourceMismatch(page, 'prova', {
+    async generate() { calls++; return { text: JSON.stringify(bad), model: 'teste' } },
+  }, async () => {}), /UNVERIFIABLE_TRANSCRIPTION/)
+  assert.equal(calls, 2)
+  calls = 0
+  await assert.rejects(retryHistoricalBatchOnSourceMismatch(page, 'prova', {
+    async generate() { calls++; return { text: '{', model: 'teste' } },
+  }, async () => { throw new Error('não deve renovar') }), /INVALID_MODEL_JSON/)
+  assert.equal(calls, 1)
+  calls = 0
+  await assert.rejects(retryHistoricalBatchOnSourceMismatch(page, 'prova', {
+    async generate() { calls++; return { text: JSON.stringify(bad), model: 'teste' } },
+  }, async () => { throw new Error('lease') }), /lease/)
+  assert.equal(calls, 1)
+  calls = 0
+  await retryHistoricalBatchOnSourceMismatch(page, 'prova', {
+    async generate() {
+      calls++
+      const item = calls === 1 ? { ...question, origem: { pagina: 2, trecho: 'inexistente' } } : question
+      return { text: JSON.stringify({ questoes: [item], gabaritos: [] }), model: 'teste' }
+    },
+  }, async () => {})
+  assert.equal(calls, 2)
+})
+
 test('anulações, gabaritos provisórios e retificações nunca são decididos automaticamente', async () => {
   const cancelled = { ...answer, numero: 2, tipo: 'anulada' as const, alternativa: null, origem: { pagina: 3, trecho: 'Questão 2 anulada' } }
-  const parsed = await extractHistoricalBatch(answerPage, 'gabarito', model({ questoes: [], gabaritos: [answer, cancelled] }))
+  const prompts: string[] = []
+  const parsed = await extractHistoricalBatch(answerPage, 'gabarito', model({ questoes: [], gabaritos: [answer, cancelled] }, prompts))
   assert.equal(parsed.gabaritos.length, 2)
+  assert.match(prompts[0], /"questoes":\[\]/)
+  assert.doesNotMatch(prompts[0], /"questoes":\[\{"numero"/)
+  await assert.rejects(extractHistoricalBatch(answerPage, 'gabarito', model({ questoes: [question], gabaritos: [] })), /WRONG_DOCUMENT_TYPE/)
   assert.equal(associateHistoricalAnswers([question], [answer]).questoes[0].sugestao, 'A')
   assert.equal(associateHistoricalAnswers([question], [{ ...answer, tipo: 'provisorio' }]).questoes[0].sugestao, null)
   assert.equal(associateHistoricalAnswers([question], [answer, { ...answer, tipo: 'retificado', alternativa: 'B' }]).questoes[0].sugestao, null)

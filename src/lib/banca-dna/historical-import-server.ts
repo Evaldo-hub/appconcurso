@@ -2,6 +2,7 @@ import 'server-only'
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdmin } from '@/lib/supabase/require-admin'
+import { createClient } from '@/lib/supabase/server'
 import { createHistoricalImportService, IMPORT_PDF_LIMIT, type HistoricalImportRepository } from './historical-import'
 import { assertHistoricalBucket, HISTORICAL_BUCKET } from './historical-bucket'
 export { HISTORICAL_BUCKET } from './historical-bucket'
@@ -17,15 +18,12 @@ function repository(): HistoricalImportRepository {
     assertHistoricalBucket(data)
     verified = true
   }
-  async function rpc(name: string, args: Record<string, unknown>) {
-    const { data, error } = await db.rpc(name, args)
-    if (error) throw new Error(`BANCA_DNA_RPC_FAILED:${name}`, { cause: error })
-    return data
-  }
   return {
-    async prepare(admin, id, data) {
+    async prepare(id, data) {
       await checkBucket()
-      await rpc('banca_dna_preparar_importacao', { p_admin: admin, p_id: id, p_dados: data })
+      const session = await createClient()
+      const { error } = await session.rpc('banca_dna_preparar_importacao', { p_id: id, p_dados: data })
+      if (error) throw new Error('BANCA_DNA_RPC_FAILED:banca_dna_preparar_importacao', { cause: error })
     },
     async upload(path, bytes) {
       await checkBucket()
@@ -38,8 +36,18 @@ function repository(): HistoricalImportRepository {
       if (error || !data || data.size > IMPORT_PDF_LIMIT) throw new Error('BANCA_DNA_STORAGE_DOWNLOAD_FAILED', { cause: error })
       return new Uint8Array(await data.arrayBuffer())
     },
-    async complete(admin, id) { return rpc('banca_dna_concluir_importacao', { p_admin: admin, p_id: id }) },
-    async enqueue(admin, exam) { return rpc('banca_dna_solicitar_extracao', { p_admin: admin, p_prova: exam }) },
+    async complete(id) {
+      const session = await createClient()
+      const { data, error } = await session.rpc('banca_dna_concluir_importacao', { p_id: id })
+      if (error) throw new Error('BANCA_DNA_RPC_FAILED:banca_dna_concluir_importacao', { cause: error })
+      return data
+    },
+    async enqueue(exam) {
+      const session = await createClient()
+      const { data, error } = await session.rpc('banca_dna_solicitar_extracao', { p_prova: exam })
+      if (error) throw new Error('BANCA_DNA_RPC_FAILED:banca_dna_solicitar_extracao', { cause: error })
+      return data
+    },
   }
 }
 

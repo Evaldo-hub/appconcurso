@@ -106,32 +106,55 @@ const decisionSchema = z.object({
 })
 const scopeSchema = z.object({ banca: label, disciplina: label, area_cargo: label }).strict()
 
+const invalidSummarySchema = z.object({
+  id: z.string().uuid(), banca: z.string().catch(''), disciplina: z.string().catch(''),
+  area_cargo: z.string().catch(''), status: z.string().catch(''), created_at: z.string().catch(''),
+}).passthrough().transform((row) => ({
+  id: row.id, banca: row.banca, disciplina: row.disciplina, area_cargo: row.area_cargo,
+  status: row.status, created_at: row.created_at,
+}))
+
 export type BoardCandidate = z.infer<typeof candidateSchema>
+export type InvalidBoardProfile = z.infer<typeof invalidSummarySchema>
 export type BoardProfile = z.infer<typeof rowSchema>
 export type BoardAudit = z.infer<typeof auditSchema>
 type Scope = z.infer<typeof scopeSchema>
 
 export interface BoardProfileRepository {
-  save(adminId: string, candidate: BoardCandidate): Promise<unknown>
+  save(candidate: BoardCandidate): Promise<unknown>
   list(status: 'pending_review' | 'approved' | 'rejected' | undefined, page: number): Promise<unknown>
   get(id: string): Promise<unknown>
   findApproved(scope: Scope): Promise<unknown>
   audit(ids: string[]): Promise<unknown>
-  review(adminId: string, id: string, decision: 'approved' | 'rejected', reason: string): Promise<void>
+  review(id: string, decision: 'approved' | 'rejected', reason: string): Promise<void>
 }
 
 export function createBoardProfileService(deps: { authorize: () => Promise<{ id: string }>; repository: () => BoardProfileRepository }) {
   return {
     async save(raw: unknown) {
-      const admin = await deps.authorize()
+      await deps.authorize()
       const candidate = candidateSchema.parse(consolidateBoardProfile(raw))
-      return z.string().uuid().parse(await deps.repository().save(admin.id, candidate))
+      return z.string().uuid().parse(await deps.repository().save(candidate))
     },
     async list(status?: 'pending_review' | 'approved' | 'rejected', page = 1) {
       await deps.authorize()
       if (status !== undefined) z.enum(['pending_review', 'approved', 'rejected']).parse(status)
       const validPage = z.number().int().min(1).max(100000).parse(page)
       return z.array(rowSchema).parse(await deps.repository().list(status, validPage))
+    },
+    async listReadable(status?: 'pending_review' | 'approved' | 'rejected', page = 1) {
+      await deps.authorize()
+      if (status !== undefined) z.enum(['pending_review', 'approved', 'rejected']).parse(status)
+      const validPage = z.number().int().min(1).max(100000).parse(page)
+      const rows = z.array(z.unknown()).parse(await deps.repository().list(status, validPage))
+      const valid: BoardProfile[] = []
+      const invalid: InvalidBoardProfile[] = []
+      for (const raw of rows) {
+        const parsed = rowSchema.safeParse(raw)
+        if (parsed.success) valid.push(parsed.data)
+        else invalid.push(invalidSummarySchema.parse(raw))
+      }
+      return { valid, invalid }
     },
     async history(ids: string[]) {
       await deps.authorize()
@@ -152,12 +175,12 @@ export function createBoardProfileService(deps: { authorize: () => Promise<{ id:
       return parsed
     },
     async review(raw: unknown) {
-      const admin = await deps.authorize()
+      await deps.authorize()
       const decision = decisionSchema.parse(raw)
       const repository = deps.repository()
       const profile = rowSchema.parse(await repository.get(decision.id))
       if (profile.status !== 'pending_review') throw new Error('BANCA_DNA_PROFILE_NOT_PENDING')
-      await repository.review(admin.id, decision.id, decision.decisao, decision.justificativa)
+      await repository.review(decision.id, decision.decisao, decision.justificativa)
     },
   }
 }

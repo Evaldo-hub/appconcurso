@@ -5,6 +5,7 @@ import { createExtractionPersistence, type ExtractionPersistenceDatabase } from 
 const id = '11111111-1111-4111-8111-111111111111'
 const request = {
   tarefa: id, execucao: id, documento: id, sha256: 'a'.repeat(64), inicio: 1, fim: 2, total: 3, modelo: 'modelo',
+  versao_prompt: 'banca-extracao-v2',
   resultado: { questoes: [{
     numero: 1, enunciado: 'Enunciado', alternativas: { A: 'A', B: null, C: null, D: null, E: null },
     disciplina: null, assunto: null, origem: { pagina: 2, trecho: 'Enunciado' }, incertezas: [],
@@ -14,14 +15,50 @@ const request = {
 test('grava lote validado e conclui pela RPC transacional', async () => {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = []
   const db: ExtractionPersistenceDatabase = {
-    async rpc(name, args) { calls.push({ name, args }); return { data: name === 'banca_dna_concluir_prova' ? 1 : null, error: null } },
+    async rpc(name, args) {
+      calls.push({ name, args })
+      return {
+        data: name === 'banca_dna_concluir_prova'
+          ? { status: 'completed', taskId: id, inserted: 1, totalExtracted: 1, duplicatesEquivalent: 0 }
+          : null,
+        error: null,
+      }
+    },
   }
   const persistence = createExtractionPersistence(db)
   await persistence.saveBatch(request)
-  assert.equal(await persistence.finish({ tarefa: id, execucao: id }), 1)
-  assert.equal(calls[0].name, 'banca_dna_gravar_lote_prova')
+  assert.deepEqual(await persistence.finish({ tarefa: id, execucao: id }), {
+    status: 'completed', taskId: id, inserted: 1, totalExtracted: 1, duplicatesEquivalent: 0,
+  })
+  assert.equal(calls[0].name, 'banca_dna_gravar_lote_prova_v2')
   assert.equal(calls[0].args.p_sha256, 'a'.repeat(64))
   assert.equal(calls[1].name, 'banca_dna_concluir_prova')
+})
+
+test('preserva resultado de revisão sem declarar conclusão', async () => {
+  const persistence = createExtractionPersistence({
+    async rpc() {
+      return {
+        data: { status: 'review_required', taskId: id, totalExtracted: 2, invalid: 1, divergent: 1 },
+        error: null,
+      }
+    },
+  })
+  assert.deepEqual(await persistence.finish({ tarefa: id, execucao: id }), {
+    status: 'review_required', taskId: id, totalExtracted: 2, invalid: 1, divergent: 1,
+  })
+})
+
+test('rejeita resumo de conclusão inconsistente', async () => {
+  const persistence = createExtractionPersistence({
+    async rpc() {
+      return {
+        data: { status: 'completed', taskId: id, inserted: 1, totalExtracted: 2, duplicatesEquivalent: 0 },
+        error: null,
+      }
+    },
+  })
+  await assert.rejects(persistence.finish({ tarefa: id, execucao: id }), /CLASSIFICATION_MISMATCH/)
 })
 
 test('rejeita lote ou identificadores inválidos antes da persistência', async () => {
@@ -29,6 +66,7 @@ test('rejeita lote ou identificadores inválidos antes da persistência', async 
   const persistence = createExtractionPersistence({ async rpc() { calls += 1; return { data: null, error: null } } })
   for (const invalid of [
     { ...request, sha256: 'invalido' }, { ...request, fim: 7 }, { ...request, total: 1 },
+    { ...request, versao_prompt: 'banca-extracao-v1' },
     { ...request, resultado: { ...request.resultado, questoes: [{ ...request.resultado.questoes[0], origem: { pagina: 3, trecho: 'Enunciado' } }] } },
   ]) await assert.rejects(persistence.saveBatch(invalid))
   await assert.rejects(persistence.finish({ tarefa: id, execucao: 'invalido' }))

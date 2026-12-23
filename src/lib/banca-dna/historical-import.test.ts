@@ -15,7 +15,7 @@ function harness() {
   const events: string[] = []
   let storedData = ''
   const repository: HistoricalImportRepository = {
-    async prepare(_admin, _id, data) {
+    async prepare(_id, data) {
       events.push('prepare')
       if (storedData && storedData !== JSON.stringify(data)) throw new Error('duplicate mismatch')
       storedData = JSON.stringify(data)
@@ -40,6 +40,13 @@ test('importa PDFs validados, confere bytes e registra antes de concluir; repeti
   assert.deepEqual(h.events.slice(0, 7), ['auth', 'prepare', 'upload', 'download', 'upload', 'download', 'complete'])
   assert.equal(await h.service.enqueue(id), id)
   await assert.rejects(h.service.create(request, file('%PDF-different'), file('%PDF-answers')), /duplicate mismatch/)
+})
+
+test('importação objetiva não exige nem tenta enviar gabarito', async () => {
+  const h = harness()
+  assert.equal(await h.service.create(request, file()), id)
+  assert.equal(h.objects.size, 1)
+  assert.deepEqual(h.events, ['auth', 'prepare', 'upload', 'download', 'complete'])
 })
 
 test('nega acesso antes de acessar o repositório', async () => {
@@ -93,18 +100,26 @@ test('retoma envio parcialmente concluído sem substituir objetos existentes', a
 
 test('documentos do cadastro podem ser consumidos pelo worker sem modificar a fila', async () => {
   const h = harness()
-  let metadata: { prova: { sha256: string; tamanho: number }; gabarito: { sha256: string; tamanho: number } } | undefined
+  let metadata: {
+    prova: { sha256: string; tamanho: number }
+    gabarito: { sha256: string; tamanho: number } | null
+  } | undefined
   const prepare = h.repository.prepare
-  h.repository.prepare = async (admin, token, data) => {
-    await prepare(admin, token, data)
+  h.repository.prepare = async (importId, data) => {
+    await prepare(importId, data)
     metadata = data as typeof metadata
   }
   await h.service.create(request, file(), file('%PDF-answers'))
   const imported = metadata
   assert.ok(imported)
-  const docs = (['prova', 'gabarito'] as const).map((tipo) => ({
-    id, tipo, caminho_privado: `${id}/${tipo}.pdf`, sha256: imported[tipo].sha256, tamanho_bytes: imported[tipo].tamanho,
-  }))
+  const answer = imported.gabarito
+  if (!answer) throw new Error('test setup requires optional answer metadata')
+  const docs = [
+    { id, tipo: 'prova', caminho_privado: `${id}/prova.pdf`, sha256: imported.prova.sha256,
+      tamanho_bytes: imported.prova.tamanho, versao: 1, snapshot_valido: true, revogado: false },
+    { id, tipo: 'gabarito', caminho_privado: `${id}/gabarito.pdf`, sha256: answer.sha256,
+      tamanho_bytes: answer.tamanho, versao: 1, snapshot_valido: true, revogado: false },
+  ]
   const result = await runHistoricalWorkerOnce({
     async recover() {}, async reserve() { return { id, execucao_id: id, prova_id: id, operacao: 'extrair_prova' } },
     async renew() {}, async documents() { return docs }, download: h.repository.download,
@@ -112,7 +127,11 @@ test('documentos do cadastro podem ser consumidos pelo worker sem modificar a fi
     model: { async generate() { return { text: JSON.stringify({ questoes: [{ numero: 1, enunciado: 'Enunciado.',
       alternativas: { A: null, B: null, C: null, D: null, E: null }, disciplina: null, assunto: null,
       origem: { pagina: 1, trecho: 'Enunciado.' }, incertezas: [] }], gabaritos: [] }), model: 'teste' } } },
-    async saveBatch() {}, async finish() { return 1 }, async fail() { throw new Error('unexpected failure') },
+    async saveBatch() {},
+    async finish() {
+      return { status: 'completed', taskId: id, inserted: 1, totalExtracted: 1, duplicatesEquivalent: 0 }
+    },
+    async fail() { throw new Error('unexpected failure') },
   })
   assert.equal(result.status, 'completed')
 })
