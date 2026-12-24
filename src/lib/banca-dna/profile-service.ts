@@ -18,9 +18,9 @@ const candidateSchema = metricSchema.extend({
   periodo_inicio: z.number().int().min(1900).max(2200),
   periodo_fim: z.number().int().min(1900).max(2200),
   quantidade_provas: count.positive(),
-  por_disciplina: z.array(groupSchema).length(1),
+  por_disciplina: z.array(groupSchema).min(1),
   por_area_profissional: z.array(groupSchema).length(1),
-  por_disciplina_e_area: z.array(metricSchema.extend({ disciplina: label, area_profissional: label })).length(1),
+  por_disciplina_e_area: z.array(metricSchema.extend({ disciplina: label, area_profissional: label })).min(1),
   por_orgao: z.array(groupSchema).min(1),
   proveniencia: z.object({
     entrada_sha256: hash,
@@ -41,20 +41,15 @@ const candidateSchema = metricSchema.extend({
     if (examHashes.has(exam) && examHashes.get(exam) !== hashes) conflictingExam = true
     examHashes.set(exam, hashes)
   }
-  const metricValues = (value: z.infer<typeof metricSchema>) => ({
-    quantidade_questoes: value.quantidade_questoes,
-    palavras_enunciado: value.palavras_enunciado,
-    enunciados_com_interrogacao: value.enunciados_com_interrogacao,
-    distribuicao_gabaritos: value.distribuicao_gabaritos,
-  })
   if (candidate.periodo_inicio > candidate.periodo_fim || candidate.proveniencia.registros.length !== total
       || new Set(candidate.proveniencia.registros.map((record) => record.questao_id.toLowerCase())).size !== total
       || new Set(candidate.proveniencia.registros.map((record) => `${record.prova_id.toLowerCase()}:${record.numero_questao}`)).size !== total
       || new Set(candidate.proveniencia.registros.map((record) => record.prova_id.toLowerCase())).size !== candidate.quantidade_provas
-      || groups.some((group) => group.quantidade_questoes !== total)
-      || identity(candidate.por_disciplina[0]?.nome ?? '') !== identity(candidate.por_disciplina_e_area[0]?.disciplina ?? '')
-      || identity(candidate.por_area_profissional[0]?.nome ?? '') !== identity(candidate.por_disciplina_e_area[0]?.area_profissional ?? '')
-      || groups.some((group) => JSON.stringify(metricValues(group)) !== JSON.stringify(metricValues(candidate)))
+      || candidate.por_disciplina.reduce((sum, group) => sum + group.quantidade_questoes, 0) !== total
+      || candidate.por_area_profissional.reduce((sum, group) => sum + group.quantidade_questoes, 0) !== total
+      || candidate.por_disciplina_e_area.reduce((sum, group) => sum + group.quantidade_questoes, 0) !== total
+      || candidate.por_disciplina_e_area.some((group) => !candidate.por_disciplina.some((item) => identity(item.nome) === identity(group.disciplina)))
+      || candidate.por_disciplina_e_area.some((group) => !candidate.por_area_profissional.some((item) => identity(item.nome) === identity(group.area_profissional)))
       || conflictingExam
       || candidate.por_orgao.reduce((sum, group) => sum + group.quantidade_questoes, 0) !== total
       || candidate.por_orgao.reduce((sum, group) => sum + group.palavras_enunciado.total, 0) !== candidate.palavras_enunciado.total
