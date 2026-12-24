@@ -64,6 +64,16 @@ async function executeProductionBatch(input: StudyQuestionInput, board: string) 
       throw new StudyQuestionAttemptError(error instanceof RagQuestionValidationError ? 'REJECTED' : 'PROVIDER_FAILURE')
     }
     console.info('study_rag_batch', { event: 'semantic_result', attempt_number: attempt, verdict: semantic.finalVerdict, model: semantic.validation.model })
+    if (semantic.finalVerdict !== 'approved') {
+      console.warn('study_rag_batch', {
+        event: 'semantic_rejection_diagnostics',
+        attempt_number: attempt,
+        model_verdict: semantic.modelVerdict,
+        checks: semantic.checks,
+        unsupported_claims_count: semantic.unsupportedClaims.length,
+        contradictions_count: semantic.contradictions.length,
+      })
+    }
     if (semantic.finalVerdict !== 'approved') throw new StudyQuestionAttemptError('REJECTED')
 
     let persistence
