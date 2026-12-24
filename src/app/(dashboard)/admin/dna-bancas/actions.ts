@@ -7,6 +7,20 @@ import { requireAdmin } from '@/lib/supabase/require-admin'
 
 const page = '/admin/dna-bancas'
 
+export async function createCandidateAction(formData: FormData) {
+  await requireAdmin()
+  try {
+    const raw = formData.get('perfil_json')
+    if (typeof raw !== 'string' || raw.trim().length === 0) throw new Error('BANCA_DNA_EMPTY_PROFILE')
+    await boardProfileService.save(JSON.parse(raw))
+  } catch (error) {
+    console.error('DNA_BANCA_CREATE_FAILED', { errorName: error instanceof Error ? error.name : 'UnknownError' })
+    redirect(`${page}?erro=criacao`)
+  }
+  revalidatePath(page)
+  redirect(`${page}?sucesso=candidato-criado`)
+}
+
 export async function reviewCandidateAction(formData: FormData) {
   await requireAdmin()
   try {

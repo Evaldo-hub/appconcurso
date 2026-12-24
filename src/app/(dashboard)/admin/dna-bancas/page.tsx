@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { boardProfileService } from '@/lib/banca-dna/profile-server'
 import type { BoardProfile } from '@/lib/banca-dna/profile-service'
 import { requireAdmin } from '@/lib/supabase/require-admin'
-import { reviewCandidateAction } from './actions'
+import { createCandidateAction, reviewCandidateAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -46,8 +46,12 @@ export default async function BoardDnaPage({ searchParams }: PageProps<'/admin/d
     {params.erro && <p role="alert" className="rounded border border-destructive p-3 text-destructive">Operação não concluída. Verifique a entrada, o estado do perfil e a instalação das migrações; consulte os logs do servidor.</p>}
     {params.sucesso && <p role="status" className="rounded border p-3">Operação concluída.</p>}
     <section className="space-y-3 rounded border p-4">
-      <h2 className="text-lg font-semibold">Criação de candidatos indisponível</h2>
-      <p className="text-sm">A criação por JSON declarado pelo operador foi desativada. A consolidação será habilitada após a implementação da revisão e comprovação das fontes no banco.</p>
+      <h2 className="text-lg font-semibold">Adicionar nova banca</h2>
+      <p className="text-sm">Cole o JSON das questões históricas revisadas. O sistema calcula as estatísticas e cria um perfil pendente; ele só poderá influenciar a geração RAG após aprovação administrativa.</p>
+      <form action={createCandidateAction} className="space-y-2">
+        <textarea name="perfil_json" required rows={12} className="w-full rounded border bg-background p-2 font-mono text-xs" placeholder='{"versao_schema":1,"questoes":[...]}' />
+        <Button type="submit">Criar candidato para revisão</Button>
+      </form>
     </section>
     <section className="space-y-4">
       <h2 className="text-xl font-semibold">Perfis pendentes ({pending.valid.length})</h2>
