@@ -8,6 +8,7 @@ export const studyQuestionInputSchema = z.object({
   disciplina: z.string().trim().min(1).max(300), assunto: z.string().trim().min(1).max(300),
   subassunto: z.string().trim().max(300).transform((value) => value || null),
   quantidade: z.coerce.number().int().refine((value) => [1, 5, 10].includes(value)),
+  dificuldade: z.enum(['facil', 'media', 'dificil']).optional(),
 }).strict()
 
 export type StudyQuestionInput = z.infer<typeof studyQuestionInputSchema>

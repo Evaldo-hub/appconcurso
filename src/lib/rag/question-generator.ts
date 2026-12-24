@@ -7,6 +7,7 @@ import { createGeminiGroqFallback, isGeminiGroqFallbackAllowed } from '@/lib/ai/
 import { parseRagGeneratedQuestion, resolveGeneratedQuestionSources } from './generated-question'
 import { buildRagGenerationContext, type RagGenerationContext } from './generation-context'
 import type { RagRetrievalInput } from './types'
+import { buildBoardProfilePromptSection, generationBoardProfileSchema } from '@/lib/banca-dna/generation-profile'
 
 const generationInputSchema = z.object({
   query: z.string().trim().min(1),
@@ -20,6 +21,7 @@ const generationInputSchema = z.object({
   numeroQuestao: z.number().int().positive().optional(),
   limit: z.number().int().min(1).max(20).optional(),
   threshold: z.number().min(0).max(1).optional(),
+  perfilDna: generationBoardProfileSchema.nullable().optional(),
 }).strict()
 
 export type RagQuestionGenerationInput = z.input<typeof generationInputSchema>
@@ -41,6 +43,7 @@ export interface RagQuestionGenerationResult {
   resolvedSources: ReturnType<typeof resolveGeneratedQuestionSources>
   retrieval: RagGenerationContext['retrieval']
   generation: { provider: string; model: string; telemetry?: GeminiGenerationTelemetry }
+  boardProfile: { id: string; versao: number } | null
 }
 
 export class RagQuestionGenerationError extends Error {
@@ -92,6 +95,7 @@ O JSON deve seguir exatamente este contrato:
   "sourceIndexes": [1]
 }
 
+${buildBoardProfilePromptSection(input.perfilDna)}
 Solicitação: ${input.query}
 
 CONTEXTO RAG:
@@ -141,6 +145,7 @@ export function createRagQuestionGenerator(dependencies: RagQuestionGeneratorDep
       resolvedSources,
       retrieval: { ...context.retrieval },
       generation: { provider: generated.provider, model: generated.model, ...(generated.telemetry ? { telemetry: generated.telemetry } : {}) },
+      boardProfile: input.perfilDna ? { id: input.perfilDna.id, versao: input.perfilDna.versao } : null,
     }
   }
 }

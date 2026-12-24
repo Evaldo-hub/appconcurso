@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { generateQuestions } from '@/lib/ai/generate-questions'
-import { saveGeneratedQuestions } from '@/lib/ai/save-generated-questions'
-import { fetchRecentQuestionStatements } from '@/lib/ai/question-diversity'
-import { tryBuildHistoricalConceptMap } from '@/lib/ai/historical-concept-map'
-import { validateBeforePersistence } from '@/lib/ai/validate-generated-question'
+import { generateStudyQuestionAction } from '@/app/(dashboard)/questoes/gerar/actions'
+import { buildLegacyGenerationResponse, studyFlowErrorResponses } from '@/lib/study/legacy-generation-response'
 
+/*
+ * A geração usa o mesmo fluxo RAG de /questoes/gerar, que aceita apenas
+ * lotes de 1, 5 ou 10 questões. A dificuldade é recebida por
+ * compatibilidade, mas o fluxo RAG não a utiliza.
+ */
 const inputSchema = z.object({
   concurso_id: z.coerce.number().int().positive(),
   prova_id: z.coerce.number().int().positive(),
@@ -15,7 +17,7 @@ const inputSchema = z.object({
   assunto: z.string().trim().min(1).max(300),
   banca: z.string().trim().min(1).max(200),
   dificuldade: z.enum(['Fácil', 'Média', 'Difícil']),
-  quantidade: z.coerce.number().int().min(1).max(50),
+  quantidade: z.coerce.number().int().refine((value) => [1, 5, 10].includes(value)),
 })
 
 const json = (
@@ -249,158 +251,36 @@ export async function POST(request: NextRequest) {
     }
 
     /*
-     * 8. Identificador da geração
+     * 8. Geração pelo fluxo RAG compartilhado com /questoes/gerar.
+     *    O fluxo aplica o contexto RAG, o perfil DNA aprovado
+     *    (quando existir) e a persistência auditada.
      */
     const sessionId = crypto.randomUUID()
 
-    /*
-     * 9. Geração nativa das questões
-     *
-     * Fluxo:
-     *
-     * Next.js
-     *   ↓
-     * Gemini
-     *   ↓ fallback
-     * Groq
-     *   ↓
-     * Zod
-     *
-     * Não há n8n nesta etapa.
-     */
-    let enunciadosAnteriores: string[] = []
-
-    try {
-      enunciadosAnteriores = await fetchRecentQuestionStatements(admin, {
-        concursoId: input.concurso_id,
-        provaId: input.prova_id,
-        disciplina: input.disciplina,
-        assunto: input.assunto,
-      })
-    } catch (diversityError) {
-      console.warn(
-        '[AI] Contexto de diversidade indisponível; a geração continuará.',
-        diversityError instanceof Error ? diversityError.message : 'Erro desconhecido',
-      )
-    }
-
-    console.info('[AI] Histórico de diversidade carregado.', { quantidade: enunciadosAnteriores.length })
-
-    const mapaConceitualHistorico = await tryBuildHistoricalConceptMap({
+    const outcome = await generateStudyQuestionAction({
+      concurso_id: input.concurso_id,
+      prova_id: input.prova_id,
       disciplina: input.disciplina,
       assunto: input.assunto,
-      enunciados: enunciadosAnteriores,
-    })
-
-    console.info('[AI] Mapa conceitual histórico preparado.', {
-      conceitos: mapaConceitualHistorico.conceitos.length,
-      utilizado: mapaConceitualHistorico.conceitos.length > 0,
-    })
-
-    const generated = await generateQuestions({
-      disciplina: input.disciplina,
-      assunto: input.assunto,
-      banca: input.banca,
-      dificuldade: input.dificuldade,
+      subassunto: '',
       quantidade: input.quantidade,
-      enunciadosAnteriores,
-      mapaConceitualHistorico,
+      dificuldade: input.dificuldade === 'Fácil' ? 'facil' : input.dificuldade === 'Difícil' ? 'dificil' : 'media',
     })
 
-    const semantic = await validateBeforePersistence(
-      generated.questoes,
-      {
-        disciplina: input.disciplina,
-        assunto: input.assunto,
-        subassunto: null,
-        banca: input.banca,
-        dificuldade: input.dificuldade,
-      },
-      (approvedQuestions) => saveGeneratedQuestions({
-        admin,
-        concursoId: input.concurso_id,
-        provaId: input.prova_id,
-        disciplina: input.disciplina,
-        assunto: input.assunto,
-        banca: input.banca,
-        dificuldade: input.dificuldade,
-        questoes: approvedQuestions,
-      }),
-    )
-
-    /*
-     * 10. Cadastro no Supabase
-     *
-     * O módulo:
-     * - calcula SHA-256;
-     * - verifica duplicidade;
-     * - grava questoes_estudo;
-     * - trata unique violation;
-     * - retorna os IDs cadastrados.
-     */
-    const saveResult = semantic.persistencia ?? {
-      total_analisadas: 0,
-      cadastradas: 0,
-      duplicadas: 0,
-      erros: 0,
-      questao_ids: [],
-      resultados: [],
+    if (!outcome.ok) {
+      const failure = studyFlowErrorResponses[outcome.code]
+      return json({ error: failure.message }, failure.status)
     }
 
     /*
-     * 11. Resposta para o frontend
+     * 9. Resposta para o frontend (formato legado)
      */
-    return json({
-      sucesso: saveResult.erros === 0 && semantic.validacao.rejeitadas === 0,
-
-      total_analisadas:
-        saveResult.total_analisadas,
-
-      cadastradas:
-        saveResult.cadastradas,
-
-      duplicadas:
-        saveResult.duplicadas,
-
-      erros:
-        saveResult.erros,
-
-      resposta:
-        `${saveResult.cadastradas} questão(ões) cadastrada(s), ` +
-        `${saveResult.duplicadas} duplicada(s) e ` +
-        `${saveResult.erros} erro(s).`,
-
-      session_id: sessionId,
-
-      usuario_id: user.id,
-
-      /*
-       * Informa qual provedor efetivamente
-       * respondeu: gemini ou groq.
-       */
-      origem: generated.provider,
-
-      gravado_no_banco:
-        saveResult.cadastradas > 0,
-
-      questao_ids:
-        saveResult.questao_ids,
-
-      /*
-       * Mantemos as questões na resposta para
-       * compatibilidade com a interface.
-       */
-      questoes:
-        semantic.questoes,
-
-      validacao: semantic.validacao,
-
-      rejeicoes_validacao: semantic.rejeicoes,
-
-      resultados: semantic.resultados,
-
+    return json(buildLegacyGenerationResponse({
+      batch: outcome.batch,
+      sessionId,
+      userId: user.id,
       filtros: input,
-    })
+    }))
   } catch (error) {
     console.error(
       '[AI] Erro na geração de questões:',

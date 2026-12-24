@@ -12,6 +12,7 @@ import { RagQuestionValidationError, validateRagGeneratedQuestion } from '@/lib/
 import { logRagQuestionPersistenceFailure, persistApprovedRagQuestion } from '@/lib/rag/question-persistence'
 import { GeminiGenerationError } from '@/lib/ai/gemini'
 import { classifyGeminiGenerationFailure, logStudyRagProviderError } from '@/lib/ai/gemini-provider-diagnostics'
+import { loadBoardProfileForStudyBatch } from '@/lib/banca-dna/generation-profile-server'
 import { createSubmitStudyAnswer, type AnswerLetter, type StudyAnswerPersistenceResult } from '@/lib/study/submit-study-answer'
 
 async function executeProductionBatch(input: StudyQuestionInput, board: string) {
@@ -36,6 +37,7 @@ async function executeProductionBatch(input: StudyQuestionInput, board: string) 
   }
   const context = await createRagGenerationContextBuilder(async () => retrieval)({ query, concursoId: input.concurso_id, provaId: input.prova_id })
   console.info('study_rag_batch', { event: 'retrieval_finished', source_count: context.sourceCount, retrieval_strategy: 'SHARED_REQUEST_CONTEXT' })
+  const boardProfile = await loadBoardProfileForStudyBatch({ concursoId: input.concurso_id, banca: board, disciplina: input.disciplina })
 
   const generator = createRagQuestionGenerator({ buildContext: async () => context, generate: generateRagQuestionWithProviderFallback })
 
@@ -43,7 +45,7 @@ async function executeProductionBatch(input: StudyQuestionInput, board: string) 
     console.info('study_rag_batch', { event: 'attempt_started', attempt_number: attempt })
     let generated
     try {
-      generated = await generator({ query, concursoId: input.concurso_id, provaId: input.prova_id, disciplina: input.disciplina, assunto: input.assunto, subassunto: input.subassunto, banca: board, dificuldade: 'media', numeroQuestao: attempt })
+      generated = await generator({ query, concursoId: input.concurso_id, provaId: input.prova_id, disciplina: input.disciplina, assunto: input.assunto, subassunto: input.subassunto, banca: board, dificuldade: input.dificuldade ?? 'media', numeroQuestao: attempt, perfilDna: boardProfile })
     } catch (error) {
       console.info('study_rag_batch', { event: 'generation_result', attempt_number: attempt, passed: false })
       if (error instanceof GeminiGenerationError) logStudyRagProviderError('question_generation', error)
@@ -69,7 +71,7 @@ async function executeProductionBatch(input: StudyQuestionInput, board: string) 
       event: 'persistence_started', rpc: 'persistir_questao_rag_aprovada',
       concurso_id: input.concurso_id, prova_id: input.prova_id, source_count: generated.resolvedSources.length,
     })
-    try { persistence = await persistApprovedRagQuestion({ question: generated.question, resolvedSources: generated.resolvedSources, semanticValidation: semantic, concursoId: input.concurso_id, provaId: input.prova_id }) }
+    try { persistence = await persistApprovedRagQuestion({ question: generated.question, resolvedSources: generated.resolvedSources, semanticValidation: semantic, concursoId: input.concurso_id, provaId: input.prova_id, boardProfile }) }
     catch (error) {
       logRagQuestionPersistenceFailure(error, {
         concursoId: input.concurso_id, provaId: input.prova_id, sourceCount: generated.resolvedSources.length,

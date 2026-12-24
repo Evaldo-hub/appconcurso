@@ -4,6 +4,15 @@ import { createHash } from 'node:crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { parseRagGeneratedQuestion, validateSourceCitationIntegrity, type RagGeneratedQuestion, type ResolvedGeneratedQuestionSource } from './generated-question'
 import type { RagQuestionValidationResult } from './question-validator'
+import { normalizeProfileText } from '@/lib/banca-dna/generation-profile'
+
+// Perfil DNA aprovado aplicado na geração. Quando ausente, a RPC é chamada exatamente como antes.
+export interface AppliedBoardProfileReference {
+  id: string
+  versao: number
+  banca: string
+  disciplina: string
+}
 
 export interface ApprovedRagQuestionPersistenceInput {
   question: RagGeneratedQuestion
@@ -11,7 +20,10 @@ export interface ApprovedRagQuestionPersistenceInput {
   semanticValidation?: RagQuestionValidationResult
   concursoId: number
   provaId: number | null
+  boardProfile?: AppliedBoardProfileReference | null
 }
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export interface RagQuestionPersistenceResult {
   questaoId: number
@@ -107,6 +119,14 @@ function precheck(input: ApprovedRagQuestionPersistenceInput) {
   if (!input.semanticValidation) throw new RagQuestionPersistenceError('RAG_PERSISTENCE_VALIDATION_REQUIRED')
   if (input.semanticValidation.finalVerdict !== 'approved') throw new RagQuestionPersistenceError('RAG_PERSISTENCE_VALIDATION_NOT_APPROVED')
   parseRagGeneratedQuestion(input.question)
+  if (input.boardProfile) {
+    const profile = input.boardProfile
+    if (!UUID_PATTERN.test(profile.id) || !positiveInteger(profile.versao)) throw new RagQuestionPersistenceError('RAG_PERSISTENCE_INVALID_PROFILE')
+    if (normalizeProfileText(input.question.banca) !== normalizeProfileText(profile.banca)
+      || normalizeProfileText(input.question.disciplina) !== normalizeProfileText(profile.disciplina)) {
+      throw new RagQuestionPersistenceError('RAG_PERSISTENCE_PROFILE_SCOPE_MISMATCH')
+    }
+  }
   if (!validateSourceCitationIntegrity(input.question).valid) throw new RagQuestionPersistenceError('RAG_PERSISTENCE_UNDECLARED_SOURCE_CITATION')
   if (!positiveInteger(input.concursoId)) throw new RagQuestionPersistenceError('RAG_PERSISTENCE_INVALID_CONCURSO')
   if (input.provaId !== null && !positiveInteger(input.provaId)) throw new RagQuestionPersistenceError('RAG_PERSISTENCE_INVALID_PROVA')
@@ -176,6 +196,9 @@ export function createApprovedRagQuestionPersistence(
         p_explicacao: question.explicacao,
         p_hash_questao: hashQuestao,
         p_document_ids: input.resolvedSources.map((source) => source.documentId),
+        ...(input.boardProfile
+          ? { p_perfil_id: input.boardProfile.id, p_perfil_versao: input.boardProfile.versao }
+          : {}),
       })
     } catch {
       throw new RagQuestionPersistenceError('RAG_PERSISTENCE_RPC_FAILED', { stage: 'rpc_transport' })

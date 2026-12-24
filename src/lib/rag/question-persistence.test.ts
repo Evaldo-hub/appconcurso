@@ -324,3 +324,41 @@ test('erro de questao_fontes permanece fora do handler 23505 e propaga rollback'
   assert.ok(handlerEnd > normalized.indexOf('exception when unique_violation'))
   assert.equal(normalized.indexOf('exception when unique_violation', handlerEnd + 1), -1)
 })
+
+const appliedProfile = { id: '11111111-2222-4333-8444-555555555555', versao: 3, banca: 'Cebraspe', disciplina: 'Legislação/Normas do Concurso' }
+
+test('sem perfil aplicado a chamada à RPC não envia parâmetros de proveniência', async () => {
+  const mock = setup()
+  await mock.persist({ ...input, boardProfile: null })
+  assert.equal('p_perfil_id' in mock.state().parameters, false)
+  assert.equal('p_perfil_versao' in mock.state().parameters, false)
+})
+
+test('perfil aplicado envia id e versão para a proveniência da questão', async () => {
+  const mock = setup()
+  await mock.persist({ ...input, boardProfile: appliedProfile })
+  assert.equal(mock.state().parameters.p_perfil_id, appliedProfile.id)
+  assert.equal(mock.state().parameters.p_perfil_versao, 3)
+})
+
+test('perfil aplicado com id ou versão inválidos não chega à RPC', async () => {
+  const mock = setup()
+  await assert.rejects(mock.persist({ ...input, boardProfile: { ...appliedProfile, id: 'nao-uuid' } }), { message: 'RAG_PERSISTENCE_INVALID_PROFILE' })
+  await assert.rejects(mock.persist({ ...input, boardProfile: { ...appliedProfile, versao: 0 } }), { message: 'RAG_PERSISTENCE_INVALID_PROFILE' })
+  assert.equal(mock.state().calls, 0)
+})
+
+test('perfil de outra banca ou disciplina é rejeitado antes da RPC', async () => {
+  const mock = setup()
+  await assert.rejects(mock.persist({ ...input, boardProfile: { ...appliedProfile, banca: 'FCC' } }), { message: 'RAG_PERSISTENCE_PROFILE_SCOPE_MISMATCH' })
+  await assert.rejects(mock.persist({ ...input, boardProfile: { ...appliedProfile, disciplina: 'Informática' } }), { message: 'RAG_PERSISTENCE_PROFILE_SCOPE_MISMATCH' })
+  assert.equal(mock.state().calls, 0)
+})
+
+test('migração de proveniência revalida perfil approved, versão, escopo e área do concurso no banco', async () => {
+  const sql = (await readFile('supabase/migrations/20261224100002_banca_dna_proveniencia_questoes.sql', 'utf8')).replace(/\r\n/g, '\n')
+  assert.match(sql, /p\.status = 'approved'[\s\S]+p\.versao = p_perfil_versao[\s\S]+for share/i)
+  assert.match(sql, /banca_dna_normalizar_texto\(c\.cargo\)/i)
+  assert.match(sql, /revoke all on function public\.persistir_questao_rag_aprovada[\s\S]+from public, anon, authenticated/i)
+  assert.match(sql, /grant execute on function public\.persistir_questao_rag_aprovada[\s\S]+to service_role/i)
+})

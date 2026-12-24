@@ -129,10 +129,16 @@ export interface BoardProfileRepository {
   review(id: string, decision: 'approved' | 'rejected', reason: string): Promise<void>
 }
 
-export function createBoardProfileService(deps: { authorize: () => Promise<{ id: string }>; repository: () => BoardProfileRepository }) {
+export function createBoardProfileService(deps: {
+  authorize: () => Promise<{ id: string }>
+  repository: () => BoardProfileRepository
+  // Criação de candidatos por JSON do operador fica desativada até a revisão e a comprovação das fontes no banco.
+  candidateCreationEnabled?: boolean
+}) {
   return {
     async save(raw: unknown) {
       await deps.authorize()
+      if (deps.candidateCreationEnabled !== true) throw new Error('BANCA_DNA_CANDIDATE_CREATION_DISABLED')
       const candidate = candidateSchema.parse(consolidateBoardProfile(raw))
       return z.string().uuid().parse(await deps.repository().save(candidate))
     },

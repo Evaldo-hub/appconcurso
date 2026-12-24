@@ -20,7 +20,7 @@ const row = {
 }
 const scope = { banca: 'Banca A', disciplina: 'Direito', area_cargo: 'Jurídica' }
 
-function setup(overrides: Partial<BoardProfileRepository> = {}, authorize = async () => ({ id: adminId })) {
+function setup(overrides: Partial<BoardProfileRepository> = {}, authorize = async () => ({ id: adminId }), candidateCreationEnabled = false) {
   const calls: unknown[] = []
   const repo: BoardProfileRepository = {
     async save(profile) { calls.push(['save', profile]); return profileId },
@@ -31,11 +31,17 @@ function setup(overrides: Partial<BoardProfileRepository> = {}, authorize = asyn
     async review(...args) { calls.push(['review', ...args]) },
     ...overrides,
   }
-  return { service: createBoardProfileService({ authorize, repository: () => repo }), calls }
+  return { service: createBoardProfileService({ authorize, repository: () => repo, candidateCreationEnabled }), calls }
 }
 
-test('salva somente candidato calculado no servidor com identidade autorizada', async () => {
+test('criacao por JSON permanece desativada por padrao sem tocar no repositorio', async () => {
   const { service, calls } = setup()
+  await assert.rejects(service.save(input), /CANDIDATE_CREATION_DISABLED/)
+  assert.deepEqual(calls, [])
+})
+
+test('salva somente candidato calculado no servidor com identidade autorizada', async () => {
+  const { service, calls } = setup({}, undefined, true)
   assert.equal(await service.save(input), profileId)
   assert.deepEqual(calls, [['save', candidate]])
   await assert.rejects(service.save({ ...input, status: 'approved' }))
@@ -102,7 +108,7 @@ test('falhas de persistência e concorrência da RPC são propagadas', async () 
   const { service } = setup({
     async save() { throw new Error('WRITE_FAILED') },
     async review() { throw new Error('CONCURRENT_UPDATE') },
-  })
+  }, undefined, true)
   await assert.rejects(service.save(input), /WRITE_FAILED/)
   await assert.rejects(service.review({ id: profileId, decisao: 'approved', justificativa: '' }), /CONCURRENT_UPDATE/)
 })

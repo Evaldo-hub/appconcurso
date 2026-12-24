@@ -51,4 +51,4 @@ function repository(): BoardProfileRepository {
   }
 }
 
-export const boardProfileService = createBoardProfileService({ authorize: requireAdmin, repository })
+export const boardProfileService = createBoardProfileService({ authorize: requireAdmin, repository, candidateCreationEnabled: false })
